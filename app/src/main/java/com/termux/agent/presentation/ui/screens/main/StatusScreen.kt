@@ -540,7 +540,7 @@ fun StatusScreen(
                                             text = { Text("Limpiar chat") },
                                             onClick = {
                                                 agentMenuExpanded = false
-                                                SshSessionManager.clearChat()
+                                                SshSessionManager.clearChatAsync()
                                             }
                                         )
                                     }
@@ -583,7 +583,7 @@ fun StatusScreen(
                                         )
                                     },
                                     onClearChat = {
-                                        SshSessionManager.clearChat()
+                                        SshSessionManager.clearChatAsync()
                                     },
                                     activeConversationId = activeConversationId,
                                     activeConversationTitle = activeConversationTitle,

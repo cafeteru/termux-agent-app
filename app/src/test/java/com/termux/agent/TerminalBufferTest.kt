@@ -2,6 +2,7 @@ package com.termux.agent
 
 import com.termux.agent.infrastructure.terminal.AnsiTextParser
 import com.termux.agent.infrastructure.terminal.TerminalBuffer
+import com.termux.agent.presentation.calculatePtyDimensions
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -148,5 +149,42 @@ class TerminalBufferTest {
 
         buffer.feed("\nLine2\u001B[1F\u001B[J")
         assertEquals("Header\n", buffer.renderPlainText())
+    }
+
+    @Test
+    fun calculatePtyDimensionsAccountsForPaddingAndDoesNotCollapseWithImeSurface() {
+        assertEquals(
+            47 to 41,
+            calculatePtyDimensions(
+                surfaceWidthPx = 1080,
+                surfaceHeightPx = 1800,
+                charWidthPx = 22,
+                charHeightPx = 42,
+                horizontalPaddingPx = 44,
+                verticalPaddingPx = 44
+            )
+        )
+        assertEquals(
+            47 to 20,
+            calculatePtyDimensions(
+                surfaceWidthPx = 1080,
+                surfaceHeightPx = 900,
+                charWidthPx = 22,
+                charHeightPx = 42,
+                horizontalPaddingPx = 44,
+                verticalPaddingPx = 44
+            )
+        )
+        assertEquals(
+            20 to 5,
+            calculatePtyDimensions(
+                surfaceWidthPx = 100,
+                surfaceHeightPx = 50,
+                charWidthPx = 22,
+                charHeightPx = 42,
+                horizontalPaddingPx = 44,
+                verticalPaddingPx = 44
+            )
+        )
     }
 }

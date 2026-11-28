@@ -1,7 +1,6 @@
 package com.termux.agent.presentation
 
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,9 +24,7 @@ fun AppRoot(modifier: Modifier = Modifier) {
 
     TermuxTheme(darkTheme = themeMode == AppThemeMode.DARK) {
         Surface(
-            modifier = modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
+            modifier = modifier.fillMaxSize()
         ) {
             AppNavGraph(
                 navController = navController,

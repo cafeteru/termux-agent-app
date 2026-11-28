@@ -367,7 +367,7 @@ class AgentForegroundService : Service() {
         }
 
         fun resizeTerminal(cols: Int, rows: Int, pixelWidth: Int, pixelHeight: Int) {
-            SshSessionManager.resizePty(cols, rows, pixelWidth, pixelHeight)
+            SshSessionManager.resizePtyAsync(cols, rows, pixelWidth, pixelHeight)
         }
 
         /**

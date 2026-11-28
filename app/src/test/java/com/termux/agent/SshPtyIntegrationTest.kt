@@ -612,6 +612,47 @@ class SshPtyIntegrationTest {
         }
     }
 
+    @Test
+    fun asyncResizeAndClearChatPreserveHealthySshSession() {
+        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
+            val state = SshSessionManager.connect(
+                isTermuxInstalled = { true },
+                config = SshConfig(
+                    host = "127.0.0.1",
+                    port = server.port,
+                    username = "termux",
+                    authMethod = AuthMethod.PASSWORD,
+                    password = "secret"
+                ),
+                timeoutMs = 5_000
+            )
+            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
+
+            awaitCondition(timeoutMs = 5_000) {
+                SshSessionManager.ptyOutput.value.contains(":~$ ")
+            }
+
+            assertTrue(SshSessionManager.sendPrompt("hola"))
+            assertEquals(1, SshSessionManager.chatMessages.value.size)
+
+            SshSessionManager.resizePtyAsync(100, 30)
+            SshSessionManager.resizePtyAsync(120, 40)
+            SshSessionManager.clearChatAsync()
+
+            awaitCondition(timeoutMs = 5_000) {
+                SshSessionManager.chatMessages.value.isEmpty() &&
+                    server.shellSessionCount.get() >= 2 &&
+                    server.receivedCommands.count { it == "agy" } >= 2
+            }
+
+            assertTrue(SshSessionManager.sendCommand("pwd"))
+            awaitCondition(timeoutMs = 5_000) {
+                SshSessionManager.ptyOutput.value.contains("ACK:pwd\n")
+            }
+            assertTrue(SshSessionManager.connectionState.value is ConnectionState.Connected)
+        }
+    }
+
     private fun awaitCondition(timeoutMs: Long, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
