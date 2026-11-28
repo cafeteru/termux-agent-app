@@ -30,6 +30,7 @@ import kotlin.concurrent.thread
  */
 class SshPtySession {
     private val lock = Any()
+    private val ptyWriteLock = Any()
     private val writeExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "termux-ssh-pty-writer").apply { isDaemon = true }
     }
@@ -224,6 +225,10 @@ class SshPtySession {
 
     fun clearChat() {
         startNewSession(workspacePath = "", launchAgent = true)
+    }
+
+    fun clearChatAsync() {
+        writeExecutor.execute { clearChat() }
     }
 
     fun appendTranscriptLine(jsonLine: String): ChatMessage? {
@@ -596,7 +601,9 @@ class SshPtySession {
         } ?: return false
 
         return try {
-            _activeAdapter.value.sendPrompt(activeOutput, text)
+            synchronized(ptyWriteLock) {
+                _activeAdapter.value.sendPrompt(activeOutput, text)
+            }
             synchronized(lock) {
                 shellDirty = true
                 val agentId = _activeAdapter.value.id
@@ -631,7 +638,9 @@ class SshPtySession {
         } ?: return false
 
         return try {
-            _activeAdapter.value.resolvePermission(activeOutput, allow, optionIndex)
+            synchronized(ptyWriteLock) {
+                _activeAdapter.value.resolvePermission(activeOutput, allow, optionIndex)
+            }
             if (_adapterEvent.value is AdapterEvent.PermissionRequired) {
                 _adapterEvent.value = null
             }
@@ -709,14 +718,27 @@ class SshPtySession {
         }
     }
 
+    fun resizePtyAsync(cols: Int, rows: Int, pixelWidth: Int = cols * 8, pixelHeight: Int = rows * 16) {
+        val safeCols = cols.coerceIn(20, 300)
+        val safeRows = rows.coerceIn(5, 200)
+        ptyCols = safeCols
+        ptyRows = safeRows
+        writeExecutor.execute {
+            if (ptyCols != safeCols || ptyRows != safeRows) return@execute
+            resizePty(safeCols, safeRows, pixelWidth, pixelHeight)
+        }
+    }
+
     private fun writeBytes(payload: ByteArray): Boolean {
         val activeOutput = synchronized(lock) {
             if (channel?.isConnected == true) outputStream else null
         } ?: return false
 
         return try {
-            activeOutput.write(payload)
-            activeOutput.flush()
+            synchronized(ptyWriteLock) {
+                activeOutput.write(payload)
+                activeOutput.flush()
+            }
             shellDirty = true
             true
         } catch (_: Exception) {

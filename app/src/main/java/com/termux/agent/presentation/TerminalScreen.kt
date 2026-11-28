@@ -6,11 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -76,6 +74,21 @@ private data class PtyDimensions(
     val pixelHeight: Int
 )
 
+internal fun calculatePtyDimensions(
+    surfaceWidthPx: Int,
+    surfaceHeightPx: Int,
+    charWidthPx: Int,
+    charHeightPx: Int,
+    horizontalPaddingPx: Int = 0,
+    verticalPaddingPx: Int = 0
+): Pair<Int, Int> {
+    val usableWidth = max(1, surfaceWidthPx - horizontalPaddingPx)
+    val usableHeight = max(1, surfaceHeightPx - verticalPaddingPx)
+    val cols = max(20, usableWidth / max(1, charWidthPx))
+    val rows = max(5, usableHeight / max(1, charHeightPx))
+    return cols to rows
+}
+
 @Composable
 internal fun PtyTerminalCard(
     ptyOutput: String,
@@ -90,7 +103,7 @@ internal fun PtyTerminalCard(
     val inputFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
-    val imeBottom = WindowInsets.ime.getBottom(density)
+    val textPaddingPx = with(density) { 16.dp.roundToPx() }
     val textMeasurer = rememberTextMeasurer()
     val charSize = remember(textMeasurer) {
         textMeasurer.measure(
@@ -125,17 +138,22 @@ internal fun PtyTerminalCard(
         }
     }
 
-    LaunchedEffect(terminalSize, imeBottom, charSize) {
+    LaunchedEffect(terminalSize, charSize, textPaddingPx) {
         if (terminalSize == IntSize.Zero) return@LaunchedEffect
-        val usableHeight = max(1, terminalSize.height - imeBottom)
-        val charWidth = max(1, charSize.width)
-        val charHeight = max(1, charSize.height)
-        val cols = max(20, terminalSize.width / charWidth)
-        val rows = max(5, usableHeight / charHeight)
-        val dimensions = PtyDimensions(cols, rows, terminalSize.width, usableHeight)
+        val usableWidth = max(1, terminalSize.width - textPaddingPx)
+        val usableHeight = max(1, terminalSize.height - textPaddingPx)
+        val (cols, rows) = calculatePtyDimensions(
+            surfaceWidthPx = terminalSize.width,
+            surfaceHeightPx = terminalSize.height,
+            charWidthPx = charSize.width,
+            charHeightPx = charSize.height,
+            horizontalPaddingPx = textPaddingPx,
+            verticalPaddingPx = textPaddingPx
+        )
+        val dimensions = PtyDimensions(cols, rows, usableWidth, usableHeight)
         if (dimensions != lastResize) {
             lastResize = dimensions
-            onTerminalResize(cols, rows, terminalSize.width, usableHeight)
+            onTerminalResize(cols, rows, usableWidth, usableHeight)
         }
     }
 
@@ -353,27 +371,38 @@ internal fun ExtraKeysRow(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ExtraKeyButton(onClick = onEsc, modifier = Modifier.weight(1f)) { Text("ESC", maxLines = 1) }
-        ExtraKeyButton(onClick = onTab, modifier = Modifier.weight(1f)) { Text("TAB", maxLines = 1) }
-        ExtraKeyButton(active = ctrlArmed, onClick = onToggleCtrl, modifier = Modifier.weight(1f)) { Text("CTRL", maxLines = 1) }
-        ExtraKeyButton(active = altArmed, onClick = onToggleAlt, modifier = Modifier.weight(1f)) { Text("ALT", maxLines = 1) }
-        ExtraKeyButton(onClick = onArrowLeft, modifier = Modifier.weight(1f)) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Flecha izquierda")
+        ExtraKeyButton(onClick = onEsc, modifier = Modifier.weight(1.15f)) { ExtraKeyLabel("ESC") }
+        ExtraKeyButton(onClick = onTab, modifier = Modifier.weight(1.15f)) { ExtraKeyLabel("TAB") }
+        ExtraKeyButton(active = ctrlArmed, onClick = onToggleCtrl, modifier = Modifier.weight(1.4f)) { ExtraKeyLabel("CTRL") }
+        ExtraKeyButton(active = altArmed, onClick = onToggleAlt, modifier = Modifier.weight(1.15f)) { ExtraKeyLabel("ALT") }
+        ExtraKeyButton(onClick = onArrowLeft, modifier = Modifier.weight(0.85f)) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Flecha izquierda", modifier = Modifier.size(18.dp))
         }
-        ExtraKeyButton(onClick = onArrowDown, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Default.KeyboardArrowDown, "Flecha abajo")
+        ExtraKeyButton(onClick = onArrowDown, modifier = Modifier.weight(0.85f)) {
+            Icon(Icons.Default.KeyboardArrowDown, "Flecha abajo", modifier = Modifier.size(18.dp))
         }
-        ExtraKeyButton(onClick = onArrowUp, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Default.KeyboardArrowUp, "Flecha arriba")
+        ExtraKeyButton(onClick = onArrowUp, modifier = Modifier.weight(0.85f)) {
+            Icon(Icons.Default.KeyboardArrowUp, "Flecha arriba", modifier = Modifier.size(18.dp))
         }
-        ExtraKeyButton(onClick = onArrowRight, modifier = Modifier.weight(1f)) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Flecha derecha")
+        ExtraKeyButton(onClick = onArrowRight, modifier = Modifier.weight(0.85f)) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Flecha derecha", modifier = Modifier.size(18.dp))
         }
-        ExtraKeyButton(onClick = onSlash, modifier = Modifier.weight(1f)) { Text("/", maxLines = 1) }
-        ExtraKeyButton(onClick = onHyphen, modifier = Modifier.weight(1f)) { Text("-", maxLines = 1) }
-        ExtraKeyButton(onClick = onTilde, modifier = Modifier.weight(1f)) { Text("~", maxLines = 1) }
-        ExtraKeyButton(onClick = onCtrlC, modifier = Modifier.weight(1.2f)) { Text("C-c", maxLines = 1) }
+        ExtraKeyButton(onClick = onSlash, modifier = Modifier.weight(0.85f)) { ExtraKeyLabel("/") }
+        ExtraKeyButton(onClick = onHyphen, modifier = Modifier.weight(0.85f)) { ExtraKeyLabel("-") }
+        ExtraKeyButton(onClick = onTilde, modifier = Modifier.weight(0.85f)) { ExtraKeyLabel("~") }
+        ExtraKeyButton(onClick = onCtrlC, modifier = Modifier.weight(1.15f)) { ExtraKeyLabel("C-c") }
     }
+}
+
+@Composable
+private fun ExtraKeyLabel(text: String) {
+    Text(
+        text = text,
+        fontSize = 10.sp,
+        letterSpacing = 0.sp,
+        softWrap = false,
+        maxLines = 1
+    )
 }
 
 @Composable

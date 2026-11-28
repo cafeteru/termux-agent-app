@@ -432,7 +432,9 @@ class MainActivityE2ETest {
                         .fetchSemanticsNodes()
                         .isEmpty()
                 )
-                assertTrue(SshSessionManager.chatMessages.value.isEmpty())
+                composeRule.waitUntil(timeoutMillis = 5_000) {
+                    SshSessionManager.chatMessages.value.isEmpty()
+                }
             }
         }
     }

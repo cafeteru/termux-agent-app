@@ -65,6 +65,8 @@ object SshSessionManager {
 
     fun clearChat() = activeSession.clearChat()
 
+    fun clearChatAsync() = activeSession.clearChatAsync()
+
     fun appendTranscriptLine(jsonLine: String) = activeSession.appendTranscriptLine(jsonLine)
 
     fun refreshAgentSessions(timeoutMs: Int = AppConfig.DEFAULT_CONNECT_TIMEOUT_MS): AgentSessionListingResult =
@@ -148,6 +150,9 @@ object SshSessionManager {
 
     fun resizePty(cols: Int, rows: Int, pixelWidth: Int = cols * 8, pixelHeight: Int = rows * 16) =
         activeSession.resizePty(cols, rows, pixelWidth, pixelHeight)
+
+    fun resizePtyAsync(cols: Int, rows: Int, pixelWidth: Int = cols * 8, pixelHeight: Int = rows * 16) =
+        activeSession.resizePtyAsync(cols, rows, pixelWidth, pixelHeight)
 
     fun disconnect() = activeSession.disconnect(updateState = true)
 }
