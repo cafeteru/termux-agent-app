@@ -1,5 +1,7 @@
 package com.termux.agent.infrastructure.ssh
 
+import com.termux.agent.domain.model.AdapterPermissionRequired
+import com.termux.agent.domain.model.AdapterTurnCompleted
 import android.os.Handler
 import android.os.Looper
 import com.termux.agent.application.config.AppConfig
@@ -35,7 +37,7 @@ class SshPtySession {
         Thread(runnable, "termux-ssh-pty-writer").apply { isDaemon = true }
     }
 
-    private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Checking)
+    private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionChecking)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
     private val terminalBuffer = TerminalBuffer()
@@ -121,7 +123,7 @@ class SshPtySession {
             nextSessionGen to nextShellGen
         }
         lastOutputTimestamp = 0L
-        _connectionState.value = ConnectionState.Checking
+        _connectionState.value = ConnectionChecking
 
         TermuxConnectionChecker.validateConfig(isTermuxInstalled, config)?.let { error ->
             _connectionState.value = error
@@ -176,7 +178,7 @@ class SshPtySession {
             }
 
             val serverBanner = openedSession.serverVersion ?: "SSH-2.0"
-            val connected = ConnectionState.Connected(config.host, config.port, serverBanner)
+            val connected = ConnectionConnected(config.host, config.port, serverBanner)
             _connectionState.value = connected
             connected
         } catch (e: Exception) {
@@ -304,12 +306,12 @@ class SshPtySession {
         val adapter = _activeAdapter.value
         val agentId = adapter.id
         val command = adapter.listSessionsCommand
-            ?: return AgentSessionListingResult.Success(emptyList())
+            ?: return AgentSessionListingSuccess(emptyList())
 
         val activeSession = synchronized(lock) {
             session?.takeIf { it.isConnected }
         } ?: run {
-            val err = AgentSessionListingResult.Error("No hay una sesión SSH activa.")
+            val err = AgentSessionListingError("No hay una sesión SSH activa.")
             _agentSessionsError.value = err.message
             return err
         }
@@ -328,7 +330,7 @@ class SshPtySession {
                     return result
                 }
                 when (result) {
-                    is AgentSessionListingResult.Success -> {
+                    is AgentSessionListingSuccess -> {
                         _agentSessions.value = result.sessions
                         _agentSessionsError.value = null
                         val currentId = _activeConversationId.value
@@ -338,7 +340,7 @@ class SshPtySession {
                             }
                         }
                     }
-                    is AgentSessionListingResult.Error -> {
+                    is AgentSessionListingError -> {
                         _agentSessionsError.value = result.message
                     }
                 }
@@ -349,7 +351,7 @@ class SshPtySession {
             if (_activeAdapter.value.id.equals(agentId, ignoreCase = true)) {
                 _agentSessionsError.value = message
             }
-            AgentSessionListingResult.Error(message)
+            AgentSessionListingError(message)
         } finally {
             _agentSessionsLoading.value = false
         }
@@ -509,7 +511,7 @@ class SshPtySession {
     ): DirectoryListingResult {
         val activeSession = synchronized(lock) {
             session?.takeIf { it.isConnected }
-        } ?: return DirectoryListingResult.Error("No hay una sesión SSH activa.")
+        } ?: return DirectoryListingError("No hay una sesión SSH activa.")
 
         return try {
             val (rawOutput, exitStatus) = runExecCommand(
@@ -521,7 +523,7 @@ class SshPtySession {
             )
             WorkspaceBrowser.parseDirectoryListingOutput(rawOutput, exitStatus)
         } catch (e: Exception) {
-            DirectoryListingResult.Error(
+            DirectoryListingError(
                 "Error SSH al explorar directorios: ${e.message ?: e.javaClass.simpleName}"
             )
         }
@@ -553,7 +555,7 @@ class SshPtySession {
             val deadlineNanos = System.nanoTime() + timeoutMs.coerceAtLeast(1).toLong() * 1_000_000L
             while (true) {
                 if (System.nanoTime() >= deadlineNanos) {
-                    runCatching { exec?.disconnect() }
+                    runCatching { exec.disconnect() }
                     throw java.net.SocketTimeoutException("SSH exec timeout")
                 }
                 val read = stdout.read(chunk)
@@ -577,7 +579,7 @@ class SshPtySession {
 
     internal fun emitAdapterEventForTesting(event: AdapterEvent) {
         _adapterEvent.value = event
-        if (event is AdapterEvent.TurnCompleted && event.summary.isNotBlank()) {
+        if (event is AdapterTurnCompleted && event.summary.isNotBlank()) {
             val agentMsg = ChatMessage(
                 stepIndex = _chatMessages.value.size + 1,
                 sender = "agent",
@@ -697,7 +699,7 @@ class SshPtySession {
                 _activeAdapter.value.resolvePermission(activeOutput, allow, optionIndex)
             }
             lastOutputTimestamp = System.currentTimeMillis()
-            if (_adapterEvent.value is AdapterEvent.PermissionRequired) {
+            if (_adapterEvent.value is AdapterPermissionRequired) {
                 _adapterEvent.value = null
             }
             _agentState.value = _activeAdapter.value.currentState
@@ -797,7 +799,7 @@ class SshPtySession {
             _agentSessionsError.value = null
             _agentSessionsLoading.value = false
             lastOutputTimestamp = 0L
-            _connectionState.value = ConnectionState.Disconnected
+            _connectionState.value = ConnectionDisconnected
         }
         closeResources(resources)
     }
@@ -938,15 +940,15 @@ class SshPtySession {
     }
 
     private fun applyAdapterEvent(event: AdapterEvent) {
-        val emitted = if (event is AdapterEvent.TurnCompleted) {
+        val emitted = if (event is AdapterTurnCompleted) {
             synchronized(lock) {
                 val id = ++completedTurnCounter
-                AdapterEvent.TurnCompleted(event.summary, id)
+                AdapterTurnCompleted(event.summary, id)
             }
         } else event
         _adapterEvent.value = emitted
         if (!_activeAdapter.value.supportsSessions &&
-            event is AdapterEvent.TurnCompleted &&
+            event is AdapterTurnCompleted &&
             event.summary.isNotBlank()
         ) {
             synchronized(lock) {
@@ -1166,7 +1168,7 @@ class SshPtySession {
             ) {
                 _activeAdapter.value.markCompleted()
                 val turnId = synchronized(lock) { ++completedTurnCounter }
-                _adapterEvent.value = AdapterEvent.TurnCompleted(latestNewAgentReply.content, turnId)
+                _adapterEvent.value = AdapterTurnCompleted(latestNewAgentReply.content, turnId)
                 _agentState.value = _activeAdapter.value.currentState
                 refreshAgentSessions()
             }
@@ -1183,7 +1185,7 @@ class SshPtySession {
             clearSessionRefsLocked()
         }
         closeResources(resources)
-        _connectionState.value = ConnectionState.Error("Sesión PTY cerrada por Termux.")
+        _connectionState.value = ConnectionError("Sesión PTY cerrada por Termux.")
     }
 
     private fun clearSessionRefsLocked(): SessionResources {
@@ -1209,21 +1211,6 @@ class SshPtySession {
         val sdf = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
         return sdf.format(java.util.Date())
     }
-
-    private data class SessionResources(
-        val input: InputStream?,
-        val output: OutputStream?,
-        val channel: ChannelShell?,
-        val session: Session?,
-        val monitor: Thread? = null
-    )
-
-    private data class Quadruple<A, B, C, D>(
-        val first: A,
-        val second: B,
-        val third: C,
-        val fourth: D
-    )
 
     companion object {
         private const val DEFAULT_PTY_COLS = 80

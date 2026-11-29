@@ -1,4 +1,4 @@
-package com.termux.agent.presentation
+package com.termux.agent.presentation.ui.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavHostController

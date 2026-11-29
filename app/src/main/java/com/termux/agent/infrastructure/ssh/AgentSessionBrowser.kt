@@ -7,26 +7,6 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-data class AgentSessionSummary(
-    val id: String,
-    val title: String,
-    val workspacePath: String,
-    val lastModifiedIso: String,
-    val stepCount: Int,
-    val isRunning: Boolean
-)
-
-data class AgentWorkspaceGroup(
-    val workspacePath: String,
-    val displayName: String,
-    val sessions: List<AgentSessionSummary>
-)
-
-sealed interface AgentSessionListingResult {
-    data class Success(val sessions: List<AgentSessionSummary>) : AgentSessionListingResult
-    data class Error(val message: String) : AgentSessionListingResult
-}
-
 object AgentSessionBrowser {
     internal const val MARKER = "__TERMUX_AGENT_SESSIONS__\n"
 
@@ -185,12 +165,12 @@ object AgentSessionBrowser {
 
     fun parseSessionsOutput(rawOutput: String, exitStatus: Int): AgentSessionListingResult {
         if (exitStatus != 0) {
-            return AgentSessionListingResult.Error("Error al listar sesiones (código $exitStatus).")
+            return AgentSessionListingError("Error al listar sesiones (código $exitStatus).")
         }
 
         val markerIndex = rawOutput.indexOf(MARKER)
         if (markerIndex < 0) {
-            return AgentSessionListingResult.Error("Respuesta inesperada al listar sesiones.")
+            return AgentSessionListingError("Respuesta inesperada al listar sesiones.")
         }
 
         val payload = rawOutput.substring(markerIndex + MARKER.length)
@@ -222,7 +202,7 @@ object AgentSessionBrowser {
             .distinctBy { it.id }
             .toList()
 
-        return AgentSessionListingResult.Success(sessions)
+        return AgentSessionListingSuccess(sessions)
     }
 
     fun parseStateIdsOutput(rawOutput: String): List<String> =

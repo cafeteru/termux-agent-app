@@ -1,5 +1,8 @@
 package com.termux.agent.infrastructure.agent
 
+import com.termux.agent.domain.model.AdapterStateChanged
+import com.termux.agent.domain.model.AdapterPermissionRequired
+import com.termux.agent.domain.model.AdapterTurnCompleted
 import com.termux.agent.infrastructure.ssh.AgentSessionBrowser
 import com.termux.agent.application.port.AgentAdapter
 import com.termux.agent.application.port.buildWorkspaceLaunchCommand
@@ -127,17 +130,17 @@ class CopilotAdapter(private val enterDelayMs: Long = 150L) : AgentAdapter {
             if (hasPromptNearBottom && idleMs >= 500) {
                 _currentState = AgentState.COMPLETED
                 val summary = extractSummary(recentLines, promptIndex)
-                return AdapterEvent.TurnCompleted(summary)
+                return AdapterTurnCompleted(summary)
             }
         } else if (_currentState == AgentState.COMPLETED && idleMs >= 2000) {
             _currentState = AgentState.IDLE
-            return AdapterEvent.StateChanged(AgentState.IDLE)
+            return AdapterStateChanged(AgentState.IDLE)
         }
 
         return null
     }
 
-    private fun detectCopilotPermission(lines: List<String>, fullText: String): AdapterEvent.PermissionRequired? {
+    private fun detectCopilotPermission(lines: List<String>, fullText: String): AdapterPermissionRequired? {
         val trustText = fullText.lowercase()
         val asksFolderTrust = (
             trustText.contains("do you trust") &&
@@ -163,7 +166,7 @@ class CopilotAdapter(private val enterDelayMs: Long = 150L) : AgentAdapter {
                 "No, cancel"
             )
             activePermissionSelectedIndex = 0
-            return AdapterEvent.PermissionRequired(
+            return AdapterPermissionRequired(
                 id = id,
                 tool = "workspace",
                 command = folderLine,
@@ -199,7 +202,7 @@ class CopilotAdapter(private val enterDelayMs: Long = 150L) : AgentAdapter {
         }
 
         val id = "copilot-perm-${System.currentTimeMillis()}"
-        return AdapterEvent.PermissionRequired(
+        return AdapterPermissionRequired(
             id = id,
             tool = "shell",
             command = command,

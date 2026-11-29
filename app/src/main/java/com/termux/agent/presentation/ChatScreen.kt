@@ -1,5 +1,6 @@
 package com.termux.agent.presentation
 
+import com.termux.agent.domain.model.AdapterPermissionRequired
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -101,7 +102,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val supportsSessions = activeAdapter.supportsSessions
     val hasPermissionCard = agentState == AgentState.WAITING_PERMISSION &&
-        adapterEvent is AdapterEvent.PermissionRequired
+        adapterEvent is AdapterPermissionRequired
 
     LaunchedEffect(messages.size, hasPermissionCard) {
         val totalItems = messages.size + if (hasPermissionCard) 1 else 0
@@ -151,7 +152,7 @@ fun ChatScreen(
                         ChatMessageItem(message = message)
                     }
 
-                    if (agentState == AgentState.WAITING_PERMISSION && adapterEvent is AdapterEvent.PermissionRequired) {
+                    if (agentState == AgentState.WAITING_PERMISSION && adapterEvent is AdapterPermissionRequired) {
                         item {
                             PermissionRequestCard(
                                 event = adapterEvent,
