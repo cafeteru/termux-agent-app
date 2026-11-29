@@ -1,6 +1,5 @@
 package com.termux.agent
 
-import com.termux.agent.infrastructure.terminal.AnsiTextParser
 import com.termux.agent.infrastructure.ssh.*
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -33,18 +32,18 @@ class SshPtyIntegrationTest {
             assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
 
             awaitCondition(timeoutMs = 5_000) {
-                SshSessionManager.ptyOutput.value.contains(":~$ ")
+                SshSessionManager.currentScreenTextForTesting().contains(":~$ ")
             }
             assertEquals(
                 "termux@local:~$ ",
-                AnsiTextParser.parse(SshSessionManager.ptyOutput.value).text
+                SshSessionManager.currentScreenTextForTesting()
             )
 
             assertTrue(SshSessionManager.sendCommand(""))
             assertTrue(SshSessionManager.sendCommand("pwd"))
 
             awaitCondition(timeoutMs = 5_000) {
-                val output = SshSessionManager.ptyOutput.value
+                val output = SshSessionManager.currentScreenTextForTesting()
                 output.contains("ACK:\n") && output.contains("ACK:pwd\n")
             }
 
@@ -77,7 +76,7 @@ class SshPtyIntegrationTest {
             assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
 
             awaitCondition(timeoutMs = 5_000) {
-                SshSessionManager.ptyOutput.value.contains("termux@local")
+                SshSessionManager.currentScreenTextForTesting().contains("termux@local")
             }
 
             assertTrue(SshSessionManager.sendCommand("exit"))
@@ -87,107 +86,6 @@ class SshPtyIntegrationTest {
                 current is ConnectionState.Error &&
                     current.reason == "Sesión PTY cerrada por Termux."
             }
-        }
-    }
-
-    @Test
-    fun fullAsyncCommandAndAnsiRenderE2EFlow() {
-        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
-            val state = SshSessionManager.connect(
-                isTermuxInstalled = { true },
-                config = SshConfig(
-                    host = "127.0.0.1",
-                    port = server.port,
-                    username = "termux",
-                    authMethod = AuthMethod.PASSWORD,
-                    password = "secret"
-                ),
-                timeoutMs = 5_000
-            )
-            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
-
-            awaitCondition(timeoutMs = 5_000) {
-                SshSessionManager.ptyOutput.value.contains(":~$ ")
-            }
-            assertEquals(
-                "termux@local:~$ ",
-                AnsiTextParser.parse(SshSessionManager.ptyOutput.value).text
-            )
-
-            SshSessionManager.sendCommandAsync("whoami")
-            SshSessionManager.sendCommandAsync("")
-
-            awaitCondition(timeoutMs = 5_000) {
-                val rendered = AnsiTextParser.parse(SshSessionManager.ptyOutput.value).text
-                rendered.contains("ACK:whoami\n") && rendered.contains("ACK:\n")
-            }
-            assertTrue(server.receivedCommands.contains("whoami"))
-            assertTrue(server.receivedCommands.contains(""))
-
-            SshSessionManager.disconnect()
-            assertEquals(ConnectionState.Disconnected, SshSessionManager.connectionState.value)
-        }
-    }
-
-    @Test
-    fun sendRawAndSendRawAsyncDeliverControlAndArrowSequencesWithoutNewline() {
-        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
-            val state = SshSessionManager.connect(
-                isTermuxInstalled = { true },
-                config = SshConfig(
-                    host = "127.0.0.1",
-                    port = server.port,
-                    username = "termux",
-                    authMethod = AuthMethod.PASSWORD,
-                    password = "secret"
-                ),
-                timeoutMs = 5_000
-            )
-            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
-
-            awaitCondition(timeoutMs = 5_000) {
-                SshSessionManager.ptyOutput.value.contains(":~$ ")
-            }
-
-            assertTrue(SshSessionManager.sendRaw("\u0003"))
-            SshSessionManager.sendRawAsync("\u001B\t\u001B[A")
-
-            awaitCondition(timeoutMs = 5_000) {
-                server.receivedRawString().contains("\u0003\u001B\t\u001B[A")
-            }
-            assertTrue(server.receivedCommands.isEmpty())
-        }
-    }
-
-    @Test
-    fun currentCommandLineUpdatesFromPtyStreamAndClearsOnDisconnect() {
-        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
-            val state = SshSessionManager.connect(
-                isTermuxInstalled = { true },
-                config = SshConfig(
-                    host = "127.0.0.1",
-                    port = server.port,
-                    username = "termux",
-                    authMethod = AuthMethod.PASSWORD,
-                    password = "secret"
-                ),
-                timeoutMs = 5_000
-            )
-            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
-
-            awaitCondition(timeoutMs = 5_000) {
-                SshSessionManager.ptyOutput.value.contains(":~$ ")
-            }
-            assertEquals("", SshSessionManager.currentCommandLine.value)
-
-            server.sendOutput("\rtermux@local:~$ cd Download/\u001B[K")
-            awaitCondition(timeoutMs = 5_000) {
-                SshSessionManager.currentCommandLine.value == "cd Download/"
-            }
-            assertEquals("cd Download/", SshSessionManager.currentCommandLine.value)
-
-            SshSessionManager.disconnect()
-            assertEquals("", SshSessionManager.currentCommandLine.value)
         }
     }
 
@@ -208,7 +106,7 @@ class SshPtyIntegrationTest {
             assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
 
             awaitCondition(timeoutMs = 5_000) {
-                SshSessionManager.ptyOutput.value.contains(":~$ ")
+                SshSessionManager.currentScreenTextForTesting().contains(":~$ ")
             }
 
             // User sends prompt via adapter
@@ -374,7 +272,7 @@ class SshPtyIntegrationTest {
             assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
 
             awaitCondition(timeoutMs = 5_000) {
-                SshSessionManager.ptyOutput.value.contains(":~$ ")
+                SshSessionManager.currentScreenTextForTesting().contains(":~$ ")
             }
 
             SshSessionManager.setActiveAdapterById("agy")
@@ -613,7 +511,7 @@ class SshPtyIntegrationTest {
     }
 
     @Test
-    fun asyncResizeAndClearChatPreserveHealthySshSession() {
+    fun clearChatPreservesHealthySshSession() {
         FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
             val state = SshSessionManager.connect(
                 isTermuxInstalled = { true },
@@ -629,14 +527,12 @@ class SshPtyIntegrationTest {
             assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
 
             awaitCondition(timeoutMs = 5_000) {
-                SshSessionManager.ptyOutput.value.contains(":~$ ")
+                SshSessionManager.currentScreenTextForTesting().contains(":~$ ")
             }
 
             assertTrue(SshSessionManager.sendPrompt("hola"))
             assertEquals(1, SshSessionManager.chatMessages.value.size)
 
-            SshSessionManager.resizePtyAsync(100, 30)
-            SshSessionManager.resizePtyAsync(120, 40)
             SshSessionManager.clearChatAsync()
 
             awaitCondition(timeoutMs = 5_000) {
@@ -647,43 +543,9 @@ class SshPtyIntegrationTest {
 
             assertTrue(SshSessionManager.sendCommand("pwd"))
             awaitCondition(timeoutMs = 5_000) {
-                SshSessionManager.ptyOutput.value.contains("ACK:pwd\n")
+                SshSessionManager.currentScreenTextForTesting().contains("ACK:pwd\n")
             }
             assertTrue(SshSessionManager.connectionState.value is ConnectionState.Connected)
-        }
-    }
-
-    @Test
-    fun rawPtyLineSubmissionTriggersSessionDiscoveryAndChatSync() {
-        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
-            val state = SshSessionManager.connect(
-                isTermuxInstalled = { true },
-                config = SshConfig(
-                    host = "127.0.0.1",
-                    port = server.port,
-                    username = "termux",
-                    authMethod = AuthMethod.PASSWORD,
-                    password = "secret"
-                ),
-                timeoutMs = 5_000
-            )
-            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
-
-            awaitCondition(timeoutMs = 5_000) {
-                SshSessionManager.ptyOutput.value.contains(":~$ ")
-            }
-
-            assertTrue(SshSessionManager.sendRaw("hola desde terminal\r"))
-
-            server.fakeTranscriptJsonl = """
-                {"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"20:32:52","content":"<USER_REQUEST>\nhola desde terminal\n</USER_REQUEST>"}
-                {"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"20:32:53","content":"Respuesta sincronizada."}
-            """.trimIndent()
-
-            awaitCondition(timeoutMs = 5_000) {
-                SshSessionManager.chatMessages.value.any { it.content == "Respuesta sincronizada." }
-            }
-            assertTrue(SshSessionManager.activeConversationId.value != null)
         }
     }
 

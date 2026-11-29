@@ -7,14 +7,11 @@ package com.termux.agent.infrastructure.terminal
  */
 class TerminalBuffer(private val maxLines: Int = 1_000) {
 
-    data class StyledChar(val char: Char, val sgr: String = "")
-
-    private val lines = ArrayList<ArrayList<StyledChar>>().apply {
+    private val lines = ArrayList<ArrayList<Char>>().apply {
         add(ArrayList())
     }
     private var cursorRow: Int = 0
     private var cursorCol: Int = 0
-    private var currentSgr: String = ""
 
     @Synchronized
     fun feed(data: String) {
@@ -85,8 +82,8 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
         // CSI: \u001B[
         if (next == '[') {
             var j = start + 2
-            // Read parameter bytes (digits, ';', '?', '>')
-            while (j < len && (data[j].isDigit() || data[j] == ';' || data[j] == '?' || data[j] == '>')) {
+            // Read parameter bytes (digits, ';', ':', '?', '>')
+            while (j < len && (data[j].isDigit() || data[j] == ';' || data[j] == ':' || data[j] == '?' || data[j] == '>')) {
                 j++
             }
             if (j < len) {
@@ -125,14 +122,8 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
         val currentLine = ensureCurrentLine()
 
         when (command) {
-            // SGR: Set Graphics Rendition (colors, bold, etc.)
-            'm' -> {
-                if (param.isEmpty() || param == "0") {
-                    currentSgr = ""
-                } else {
-                    currentSgr = "\u001B[${param}m"
-                }
-            }
+            // SGR: ignore styling sequences while keeping plain screen text clean
+            'm' -> Unit
 
             // Erase in Line: EL
             'K' -> {
@@ -148,7 +139,7 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
                     1 -> {
                         val limit = minOf(cursorCol + 1, currentLine.size)
                         for (idx in 0 until limit) {
-                            currentLine[idx] = StyledChar(' ', currentSgr)
+                            currentLine[idx] = ' '
                         }
                     }
                     // Erase entire line
@@ -176,7 +167,7 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
                         }
                         val limit = minOf(cursorCol + 1, currentLine.size)
                         for (idx in 0 until limit) {
-                            currentLine[idx] = StyledChar(' ', currentSgr)
+                            currentLine[idx] = ' '
                         }
                     }
                     2, 3 -> {
@@ -202,7 +193,7 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
                 val count = param.toIntOrNull() ?: 1
                 padLineToCursor(currentLine)
                 repeat(count) {
-                    currentLine.add(cursorCol, StyledChar(' ', currentSgr))
+                    currentLine.add(cursorCol, ' ')
                 }
             }
 
@@ -268,16 +259,15 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
         val currentLine = ensureCurrentLine()
         padLineToCursor(currentLine)
 
-        val styled = StyledChar(char, currentSgr)
         if (cursorCol < currentLine.size) {
-            currentLine[cursorCol] = styled
+            currentLine[cursorCol] = char
         } else {
-            currentLine.add(styled)
+            currentLine.add(char)
         }
         cursorCol++
     }
 
-    private fun ensureCurrentLine(): ArrayList<StyledChar> {
+    private fun ensureCurrentLine(): ArrayList<Char> {
         ensureLineExists(cursorRow)
         return lines[cursorRow]
     }
@@ -288,9 +278,9 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
         }
     }
 
-    private fun padLineToCursor(line: ArrayList<StyledChar>) {
+    private fun padLineToCursor(line: ArrayList<Char>) {
         while (line.size < cursorCol) {
-            line.add(StyledChar(' ', currentSgr))
+            line.add(' ')
         }
     }
 
@@ -307,42 +297,12 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
     }
 
     @Synchronized
-    fun render(): String {
-        val sb = StringBuilder()
-        var activeSgr = ""
-
-        for (lineIdx in lines.indices) {
-            val line = lines[lineIdx]
-            for (cell in line) {
-                if (cell.sgr != activeSgr) {
-                    if (cell.sgr.isEmpty()) {
-                        sb.append("\u001B[0m")
-                    } else {
-                        sb.append(cell.sgr)
-                    }
-                    activeSgr = cell.sgr
-                }
-                sb.append(cell.char)
-            }
-            if (activeSgr.isNotEmpty()) {
-                sb.append("\u001B[0m")
-                activeSgr = ""
-            }
-            if (lineIdx < lines.size - 1) {
-                sb.append('\n')
-            }
-        }
-
-        return sb.toString()
-    }
-
-    @Synchronized
     fun getLines(): List<String> {
         val result = ArrayList<String>(lines.size)
         for (line in lines) {
             val sb = StringBuilder(line.size)
             for (cell in line) {
-                sb.append(cell.char)
+                sb.append(cell)
             }
             result.add(sb.toString())
         }
@@ -355,7 +315,7 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
         for (lineIdx in lines.indices) {
             val line = lines[lineIdx]
             for (cell in line) {
-                sb.append(cell.char)
+                sb.append(cell)
             }
             if (lineIdx < lines.size - 1) {
                 sb.append('\n')
@@ -370,34 +330,5 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
         lines.add(ArrayList())
         cursorRow = 0
         cursorCol = 0
-        currentSgr = ""
-    }
-
-    @Synchronized
-    fun getCurrentLineText(): String {
-        val row = cursorRow.coerceIn(0, lines.size - 1)
-        val line = lines[row]
-        val sb = StringBuilder()
-        for (cell in line) {
-            sb.append(cell.char)
-        }
-        return sb.toString()
-    }
-
-    companion object {
-        /**
-         * Extracts the active user command following a standard shell prompt ($ , # , % , ❯ , > ).
-         * Returns null if the line does not appear to be a shell prompt line.
-         */
-        fun extractCommandFromLine(line: String): String? {
-            val promptMarkers = listOf("$ ", "# ", "% ", "❯ ", "> ")
-            for (marker in promptMarkers) {
-                val idx = line.indexOf(marker)
-                if (idx >= 0) {
-                    return line.substring(idx + marker.length)
-                }
-            }
-            return null
-        }
     }
 }

@@ -38,10 +38,6 @@ class SshPtySession {
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Checking)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
-    private val _ptyOutput = MutableStateFlow("")
-    val ptyOutput: StateFlow<String> = _ptyOutput.asStateFlow()
-    private val _currentCommandLine = MutableStateFlow("")
-    val currentCommandLine: StateFlow<String> = _currentCommandLine.asStateFlow()
     private val terminalBuffer = TerminalBuffer()
 
     private val _activeAdapter = MutableStateFlow<AgentAdapter>(AdapterRegistry.getDefaultAdapter())
@@ -78,10 +74,6 @@ class SshPtySession {
     @Volatile
     private var agentLaunchedAtMs: Long = 0L
     private var agentLaunchOutputSeq: Long = 0L
-    @Volatile
-    private var ptyCols: Int = 80
-    @Volatile
-    private var ptyRows: Int = 24
     private var completedTurnCounter: Long = 0L
 
     @Volatile
@@ -129,8 +121,6 @@ class SshPtySession {
             nextSessionGen to nextShellGen
         }
         lastOutputTimestamp = 0L
-        _ptyOutput.value = ""
-        _currentCommandLine.value = ""
         _connectionState.value = ConnectionState.Checking
 
         TermuxConnectionChecker.validateConfig(isTermuxInstalled, config)?.let { error ->
@@ -145,7 +135,13 @@ class SshPtySession {
             val shellChannel = openedSession.openChannel("shell") as ChannelShell
             openedChannel = shellChannel
             shellChannel.setPty(true)
-            shellChannel.setPtyType("xterm-256color", ptyCols, ptyRows, ptyCols * 8, ptyRows * 16)
+            shellChannel.setPtyType(
+                "xterm-256color",
+                DEFAULT_PTY_COLS,
+                DEFAULT_PTY_ROWS,
+                DEFAULT_PTY_COLS * 8,
+                DEFAULT_PTY_ROWS * 16
+            )
 
             val shellInput = shellChannel.inputStream
             val shellOutput = shellChannel.outputStream
@@ -593,6 +589,10 @@ class SshPtySession {
         _agentState.value = _activeAdapter.value.currentState
     }
 
+    internal fun currentScreenTextForTesting(): String = synchronized(lock) {
+        terminalBuffer.renderPlainText()
+    }
+
     /**
      * Sends a user prompt via the active adapter to the PTY.
      */
@@ -740,51 +740,6 @@ class SshPtySession {
     fun sendCommand(command: String): Boolean =
         writeBytes(SshSessionManager.formatCommandPayload(command))
 
-    /**
-     * Writes raw terminal bytes (escape sequences, control chars) without appending carriage return.
-     */
-    fun sendRaw(raw: String): Boolean = writeBytes(raw.toByteArray(Charsets.UTF_8))
-
-    /**
-     * Enqueues a command write on a daemon writer thread without blocking UI callers.
-     */
-    fun sendCommandAsync(command: String) {
-        writeExecutor.execute { sendCommand(command) }
-    }
-
-    /**
-     * Enqueues raw terminal bytes on a daemon writer thread without blocking UI callers.
-     */
-    fun sendRawAsync(raw: String) {
-        writeExecutor.execute { sendRaw(raw) }
-    }
-
-    fun resizePty(cols: Int, rows: Int, pixelWidth: Int = cols * 8, pixelHeight: Int = rows * 16) {
-        val safeCols = cols.coerceIn(20, 300)
-        val safeRows = rows.coerceIn(5, 200)
-        ptyCols = safeCols
-        ptyRows = safeRows
-        val activeChannel = synchronized(lock) {
-            channel?.takeIf { it.isConnected }
-        } ?: return
-        try {
-            activeChannel.setPtySize(safeCols, safeRows, pixelWidth, pixelHeight)
-        } catch (_: Exception) {
-            // The next shell reopen will use the stored dimensions.
-        }
-    }
-
-    fun resizePtyAsync(cols: Int, rows: Int, pixelWidth: Int = cols * 8, pixelHeight: Int = rows * 16) {
-        val safeCols = cols.coerceIn(20, 300)
-        val safeRows = rows.coerceIn(5, 200)
-        ptyCols = safeCols
-        ptyRows = safeRows
-        writeExecutor.execute {
-            if (ptyCols != safeCols || ptyRows != safeRows) return@execute
-            resizePty(safeCols, safeRows, pixelWidth, pixelHeight)
-        }
-    }
-
     private fun writeBytes(payload: ByteArray): Boolean {
         val activeOutput = synchronized(lock) {
             if (channel?.isConnected == true) outputStream else null
@@ -795,11 +750,9 @@ class SshPtySession {
                 activeOutput.write(payload)
                 activeOutput.flush()
             }
-            val submitsLine = payload.any { it == '\r'.code.toByte() || it == '\n'.code.toByte() }
             synchronized(lock) {
                 shellDirty = true
-                if (submitsLine &&
-                    _activeAdapter.value.supportsSessions &&
+                if (_activeAdapter.value.supportsSessions &&
                     _activeConversationId.value == null &&
                     !awaitingNewConversation
                 ) {
@@ -844,8 +797,6 @@ class SshPtySession {
             _agentSessionsError.value = null
             _agentSessionsLoading.value = false
             lastOutputTimestamp = 0L
-            _ptyOutput.value = ""
-            _currentCommandLine.value = ""
             _connectionState.value = ConnectionState.Disconnected
         }
         closeResources(resources)
@@ -876,8 +827,6 @@ class SshPtySession {
             Quadruple(s, sGen, nextShGen, detached)
         }
 
-        _ptyOutput.value = ""
-        _currentCommandLine.value = ""
         _activeAdapter.value.reset()
         _adapterEvent.value = null
         _agentState.value = AgentState.IDLE
@@ -892,10 +841,10 @@ class SshPtySession {
             newChannel.setPty(true)
             newChannel.setPtyType(
                 "xterm-256color",
-                ptyCols,
-                ptyRows,
-                ptyCols * 8,
-                ptyRows * 16
+                DEFAULT_PTY_COLS,
+                DEFAULT_PTY_ROWS,
+                DEFAULT_PTY_COLS * 8,
+                DEFAULT_PTY_ROWS * 16
             )
             newInput = newChannel.inputStream
             newOutput = newChannel.outputStream
@@ -970,17 +919,10 @@ class SshPtySession {
                 if (chunk.isEmpty()) continue
                 lastOutputTimestamp = System.currentTimeMillis()
 
-                val (rendered, commandLine, screenLines) = synchronized(lock) {
+                val screenLines = synchronized(lock) {
                     ptyOutputSeq++
                     terminalBuffer.feed(chunk)
-                    val renderedText = terminalBuffer.render()
-                    val lineText = terminalBuffer.getCurrentLineText()
-                    val lines = terminalBuffer.getLines()
-                    Triple(renderedText, TerminalBuffer.extractCommandFromLine(lineText), lines)
-                }
-                _ptyOutput.value = rendered
-                if (commandLine != null) {
-                    _currentCommandLine.value = commandLine
+                    terminalBuffer.getLines()
                 }
 
                 val event = _activeAdapter.value.onScreenUpdated(screenLines, 0L)
@@ -1282,4 +1224,9 @@ class SshPtySession {
         val third: C,
         val fourth: D
     )
+
+    companion object {
+        private const val DEFAULT_PTY_COLS = 80
+        private const val DEFAULT_PTY_ROWS = 24
+    }
 }
