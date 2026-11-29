@@ -653,6 +653,84 @@ class SshPtyIntegrationTest {
         }
     }
 
+    @Test
+    fun rawPtyLineSubmissionTriggersSessionDiscoveryAndChatSync() {
+        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
+            val state = SshSessionManager.connect(
+                isTermuxInstalled = { true },
+                config = SshConfig(
+                    host = "127.0.0.1",
+                    port = server.port,
+                    username = "termux",
+                    authMethod = AuthMethod.PASSWORD,
+                    password = "secret"
+                ),
+                timeoutMs = 5_000
+            )
+            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
+
+            awaitCondition(timeoutMs = 5_000) {
+                SshSessionManager.ptyOutput.value.contains(":~$ ")
+            }
+
+            assertTrue(SshSessionManager.sendRaw("hola desde terminal\r"))
+
+            server.fakeTranscriptJsonl = """
+                {"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"20:32:52","content":"<USER_REQUEST>\nhola desde terminal\n</USER_REQUEST>"}
+                {"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"20:32:53","content":"Respuesta sincronizada."}
+            """.trimIndent()
+
+            awaitCondition(timeoutMs = 5_000) {
+                SshSessionManager.chatMessages.value.any { it.content == "Respuesta sincronizada." }
+            }
+            assertTrue(SshSessionManager.activeConversationId.value != null)
+        }
+    }
+
+    @Test
+    fun copilotIdleTuiChromeDoesNotCreateFakeChatReplyBeforeTranscriptSync() {
+        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
+            val state = SshSessionManager.connect(
+                isTermuxInstalled = { true },
+                config = SshConfig(
+                    host = "127.0.0.1",
+                    port = server.port,
+                    username = "termux",
+                    authMethod = AuthMethod.PASSWORD,
+                    password = "secret"
+                ),
+                timeoutMs = 5_000
+            )
+            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
+
+            SshSessionManager.setActiveAdapterById("copilot")
+            assertTrue(SshSessionManager.sendPrompt("haz pull"))
+
+            server.sendOutput(
+                "\r\nRun on: This computer ctrl+e change environment\r\n" +
+                    "────────────────────────────────────────────────\r\n" +
+                    "❯ \r\n"
+            )
+            Thread.sleep(900)
+
+            assertEquals(com.termux.agent.domain.model.AgentState.WORKING, SshSessionManager.agentState.value)
+            assertTrue(SshSessionManager.chatMessages.value.none { it.sender == "agent" })
+
+            server.fakeCopilotTranscripts["cop-live-1"] = """
+                {"type":"user.message","step_index":0,"timestamp":"14:30:09","content":"haz pull","tools":[]}
+                {"type":"assistant.message","step_index":1,"timestamp":"14:30:12","content":"git pull completado.","tools":[]}
+            """.trimIndent()
+
+            awaitCondition(timeoutMs = 5_000) {
+                SshSessionManager.chatMessages.value.any {
+                    it.sender == "agent" && it.content == "git pull completado."
+                }
+            }
+            assertEquals(com.termux.agent.domain.model.AgentState.COMPLETED, SshSessionManager.agentState.value)
+            assertEquals(2, SshSessionManager.chatMessages.value.size)
+        }
+    }
+
     private fun awaitCondition(timeoutMs: Long, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {

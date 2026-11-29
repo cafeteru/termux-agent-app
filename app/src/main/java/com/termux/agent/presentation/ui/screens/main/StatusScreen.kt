@@ -57,8 +57,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -74,6 +72,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -85,6 +84,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.termux.agent.application.config.AppConfig
@@ -101,21 +101,16 @@ import com.termux.agent.infrastructure.ssh.SshKeyManager
 import com.termux.agent.infrastructure.ssh.SshSessionManager
 import com.termux.agent.presentation.ChatBubbleIcon
 import com.termux.agent.presentation.ChatScreen
+import com.termux.agent.presentation.CollapsibleTerminalPanel
 import com.termux.agent.presentation.ConnectionStatusBanner
 import com.termux.agent.presentation.DrawerOptionCard
 import com.termux.agent.presentation.FolderIcon
-import com.termux.agent.presentation.PtyTerminalCard
 import com.termux.agent.presentation.SshConfigScreenContent
 import com.termux.agent.presentation.WorkspacePickerDialog
 import com.termux.agent.presentation.agentIconForId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-enum class AppTab(val title: String) {
-    CHAT("Chat"),
-    TERMINAL("Terminal")
-}
 
 enum class MainScreen {
     MAIN,
@@ -167,7 +162,7 @@ fun StatusScreen(
     val agentSessionsError by SshSessionManager.agentSessionsError.collectAsState()
     val activeConversationId by SshSessionManager.activeConversationId.collectAsState()
     val activeConversationTitle by SshSessionManager.activeConversationTitle.collectAsState()
-    var selectedTab by rememberSaveable { mutableStateOf(AppTab.CHAT) }
+    var terminalExpanded by rememberSaveable { mutableStateOf(false) }
     var chatDraft by rememberSaveable { mutableStateOf("") }
     var selectedWorkspacePath by rememberSaveable {
         mutableStateOf(SshConfigStore.loadWorkspacePath(context))
@@ -190,11 +185,11 @@ fun StatusScreen(
 
     }
 
-    BackHandler(enabled = drawerState.isOpen || currentScreen == MainScreen.CONFIG) {
-        if (drawerState.isOpen) {
-            scope.launch { drawerState.close() }
-        } else {
-            currentScreen = MainScreen.MAIN
+    BackHandler(enabled = drawerState.isOpen || currentScreen == MainScreen.CONFIG || terminalExpanded) {
+        when {
+            drawerState.isOpen -> scope.launch { drawerState.close() }
+            currentScreen == MainScreen.CONFIG -> currentScreen = MainScreen.MAIN
+            terminalExpanded -> terminalExpanded = false
         }
     }
 
@@ -240,7 +235,7 @@ fun StatusScreen(
                         ) return@DrawerOptionsMenu
                         SshSessionManager.setActiveAdapterById(id)
                         currentScreen = MainScreen.MAIN
-                        selectedTab = AppTab.CHAT
+                        terminalExpanded = false
                         scope.launch { drawerState.close() }
                     },
                     onNewSession = {
@@ -249,7 +244,7 @@ fun StatusScreen(
                         ) return@DrawerOptionsMenu
                         SshSessionManager.startNewSessionAsync(selectedWorkspacePath)
                         currentScreen = MainScreen.MAIN
-                        selectedTab = AppTab.CHAT
+                        terminalExpanded = false
                         scope.launch { drawerState.close() }
                     },
                     onSelectSession = { session ->
@@ -262,7 +257,7 @@ fun StatusScreen(
                         }
                         SshSessionManager.openConversationAsync(session)
                         currentScreen = MainScreen.MAIN
-                        selectedTab = AppTab.CHAT
+                        terminalExpanded = false
                         scope.launch { drawerState.close() }
                     },
                     onRefreshSessions = {
@@ -429,19 +424,6 @@ fun StatusScreen(
                     HorizontalDivider()
 
                     if (sessionState is ConnectionState.Connected) {
-                        TabRow(
-                            selectedTabIndex = selectedTab.ordinal,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            AppTab.entries.forEach { tab ->
-                                Tab(
-                                    selected = selectedTab == tab,
-                                    onClick = { selectedTab = tab },
-                                    text = { Text(tab.title) }
-                                )
-                            }
-                        }
-
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             color = MaterialTheme.colorScheme.surface
@@ -549,74 +531,86 @@ fun StatusScreen(
                             HorizontalDivider()
                         }
 
-                        when (selectedTab) {
-                            AppTab.CHAT -> {
-                                ChatScreen(
-                                    activeAdapter = activeAdapter,
-                                    agentState = agentState,
-                                    adapterEvent = adapterEvent,
-                                    messages = chatMessages,
-                                    selectedWorkspacePath = selectedWorkspacePath,
-                                    promptText = chatDraft,
-                                    onPromptTextChange = { chatDraft = it },
-                                    onOpenWorkspacePicker = {
-                                        showWorkspacePicker = true
-                                    },
-                                    onLaunchAgent = {
-                                        SshSessionManager.launchActiveAgentAsync(
-                                            selectedWorkspacePath
-                                        )
-                                    },
-                                    onSendPrompt = { prompt ->
-                                        SshSessionManager.sendPromptAsync(
-                                            prompt,
-                                            selectedWorkspacePath
-                                        ) { sent ->
-                                            if (sent && chatDraft == prompt) chatDraft = ""
-                                        }
-                                    },
-                                    onResolvePermission = { allow, optionIndex ->
-                                        AgentForegroundService.resolvePermission(
-                                            context,
-                                            allow,
-                                            optionIndex
-                                        )
-                                    },
-                                    onClearChat = {
-                                        SshSessionManager.clearChatAsync()
-                                    },
-                                    activeConversationId = activeConversationId,
-                                    activeConversationTitle = activeConversationTitle,
-                                    onOpenSessions = {
-                                        scope.launch { drawerState.open() }
-                                    },
-                                    onNewSession = {
-                                        SshSessionManager.startNewSessionAsync(selectedWorkspacePath)
-                                    },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
+                        var workspaceSize by remember { mutableStateOf(IntSize.Zero) }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .onSizeChanged { workspaceSize = it }
+                        ) {
+                            ChatScreen(
+                                activeAdapter = activeAdapter,
+                                agentState = agentState,
+                                adapterEvent = adapterEvent,
+                                messages = chatMessages,
+                                selectedWorkspacePath = selectedWorkspacePath,
+                                promptText = chatDraft,
+                                onPromptTextChange = { chatDraft = it },
+                                onOpenWorkspacePicker = {
+                                    showWorkspacePicker = true
+                                },
+                                onLaunchAgent = {
+                                    SshSessionManager.launchActiveAgentAsync(
+                                        selectedWorkspacePath
+                                    )
+                                },
+                                onSendPrompt = { prompt ->
+                                    SshSessionManager.sendPromptAsync(
+                                        prompt,
+                                        selectedWorkspacePath
+                                    ) { sent ->
+                                        if (sent && chatDraft == prompt) chatDraft = ""
+                                    }
+                                },
+                                onResolvePermission = { allow, optionIndex ->
+                                    AgentForegroundService.resolvePermission(
+                                        context,
+                                        allow,
+                                        optionIndex
+                                    )
+                                },
+                                onClearChat = {
+                                    SshSessionManager.clearChatAsync()
+                                },
+                                activeConversationId = activeConversationId,
+                                activeConversationTitle = activeConversationTitle,
+                                onOpenSessions = {
+                                    scope.launch { drawerState.open() }
+                                },
+                                onNewSession = {
+                                    SshSessionManager.startNewSessionAsync(selectedWorkspacePath)
+                                },
+                                showInputBar = !terminalExpanded,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(if (terminalExpanded) 0.38f else 1f)
+                            )
 
-                            AppTab.TERMINAL -> {
-                                PtyTerminalCard(
-                                    ptyOutput = ptyOutput,
-                                    currentCommandLine = currentCommandLine,
-                                    onSendRaw = { raw ->
-                                        AgentForegroundService.sendRaw(context, raw)
-                                    },
-                                    onTerminalResize = { cols, rows, pixelWidth, pixelHeight ->
-                                        AgentForegroundService.resizeTerminal(
-                                            cols,
-                                            rows,
-                                            pixelWidth,
-                                            pixelHeight
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(8.dp)
-                                )
-                            }
+                            CollapsibleTerminalPanel(
+                                isExpanded = terminalExpanded,
+                                onToggleExpanded = { terminalExpanded = !terminalExpanded },
+                                ptyOutput = ptyOutput,
+                                currentCommandLine = currentCommandLine,
+                                fallbackSize = workspaceSize,
+                                onSendRaw = { raw ->
+                                    AgentForegroundService.sendRaw(context, raw)
+                                },
+                                onTerminalResize = { cols, rows, pixelWidth, pixelHeight ->
+                                    AgentForegroundService.resizeTerminal(
+                                        cols,
+                                        rows,
+                                        pixelWidth,
+                                        pixelHeight
+                                    )
+                                },
+                                modifier = if (terminalExpanded) {
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .weight(0.62f)
+                                } else {
+                                    Modifier.fillMaxWidth()
+                                }
+                            )
                         }
                     } else {
                         Column(

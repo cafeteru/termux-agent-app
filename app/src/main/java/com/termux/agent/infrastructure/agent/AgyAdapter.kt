@@ -8,7 +8,10 @@ import com.termux.agent.domain.model.AgentState
 import com.termux.agent.domain.model.ChatMessage
 import java.io.OutputStream
 
-class AgyAdapter(private val interKeyDelayMs: Long = 35L) : AgentAdapter {
+class AgyAdapter(
+    private val interKeyDelayMs: Long = 35L,
+    private val enterDelayMs: Long = 150L
+) : AgentAdapter {
     override val id: String = "agy"
     override val name: String = "Google Antigravity CLI"
     override val displayName: String = "Antigravity"
@@ -54,7 +57,18 @@ class AgyAdapter(private val interKeyDelayMs: Long = 35L) : AgentAdapter {
 
     @Synchronized
     override fun sendPrompt(ptyOutput: OutputStream, text: String) {
-        ptyOutput.write(text.toByteArray(Charsets.UTF_8))
+        val clean = text.trimEnd('\r', '\n')
+        if (clean.isNotEmpty()) {
+            ptyOutput.write(clean.toByteArray(Charsets.UTF_8))
+            ptyOutput.flush()
+            if (enterDelayMs > 0L) {
+                try {
+                    Thread.sleep(enterDelayMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+        }
         ptyOutput.write("\r".toByteArray(Charsets.UTF_8))
         ptyOutput.flush()
         _currentState = AgentState.WORKING
@@ -124,13 +138,13 @@ class AgyAdapter(private val interKeyDelayMs: Long = 35L) : AgentAdapter {
     }
 
     override fun isPromptReady(screenLines: List<String>): Boolean =
-        screenLines.takeLast(10).any {
-            val line = it.trim()
-            line.contains("›") ||
-                line.endsWith("?") ||
-                line.endsWith("agy>") ||
-                line.contains(":~$ ") ||
-                line.endsWith("$ ")
+        screenLines.takeLast(10).any { raw ->
+            val line = raw.trim()
+            line == "›" ||
+                line.startsWith("› ") ||
+                line == "❯" ||
+                line.startsWith("❯ ") ||
+                line.endsWith("agy>")
         }
 
     @Synchronized
@@ -360,8 +374,8 @@ class AgyAdapter(private val interKeyDelayMs: Long = 35L) : AgentAdapter {
     private fun isPromptLine(line: String): Boolean {
         val trimmed = line.trim()
         if (OPTION_START_REGEX.matches(trimmed)) return false
-        val promptSuffixes = listOf("❯", ">", "$", "agy>", "#")
-        return promptSuffixes.any { trimmed == it || trimmed.endsWith(" $it") || trimmed.startsWith("$it ") }
+        val promptSuffixes = listOf("❯", "›", ">", "$", "agy>", "#")
+        return promptSuffixes.any { trimmed == it || trimmed.endsWith(" $it") }
     }
 
     private fun isDividerLine(line: String): Boolean =

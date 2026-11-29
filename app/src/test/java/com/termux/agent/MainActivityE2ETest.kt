@@ -100,7 +100,7 @@ class MainActivityE2ETest {
                 )
                 assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
 
-                composeRule.onNodeWithText("Terminal").performClick()
+                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
 
                 composeRule.waitUntil(timeoutMillis = 5_000) {
                     composeRule.onAllNodesWithText("termux@local:~$ ", substring = true)
@@ -151,7 +151,7 @@ class MainActivityE2ETest {
                 val connectState = connectTestServer(server.port)
                 assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
 
-                composeRule.onNodeWithText("Terminal").performClick()
+                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
 
                 composeRule.waitUntil(timeoutMillis = 5_000) {
                     composeRule.onAllNodesWithText("termux@local:~$ ", substring = true)
@@ -192,7 +192,7 @@ class MainActivityE2ETest {
                 val connectState = connectTestServer(server.port)
                 assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
 
-                composeRule.onNodeWithText("Terminal").performClick()
+                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
 
                 composeRule.waitUntil(timeoutMillis = 5_000) {
                     composeRule.onAllNodesWithText("termux@local:~$ ", substring = true)
@@ -222,7 +222,7 @@ class MainActivityE2ETest {
                 val connectState = connectTestServer(server.port)
                 assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
 
-                composeRule.onNodeWithText("Terminal").performClick()
+                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
 
                 composeRule.waitUntil(timeoutMillis = 5_000) {
                     composeRule.onAllNodesWithText("termux@local:~$ ", substring = true)
@@ -251,7 +251,7 @@ class MainActivityE2ETest {
                 val connectState = connectTestServer(server.port)
                 assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
 
-                composeRule.onNodeWithText("Terminal").performClick()
+                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
 
                 composeRule.waitUntil(timeoutMillis = 5_000) {
                     composeRule.onAllNodesWithText("termux@local:~$ ", substring = true)
@@ -283,9 +283,9 @@ class MainActivityE2ETest {
                 val connectState = connectTestServer(server.port)
                 assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
 
-                // By default connected lands on Chat tab
-                composeRule.onNodeWithText("Chat").assertIsDisplayed()
-                composeRule.onNodeWithText("Terminal").assertIsDisplayed()
+                // By default connected lands on unified Chat + collapsed Terminal panel (no tabs)
+                composeRule.onNodeWithText("Chat").assertDoesNotExist()
+                composeRule.onNodeWithTag("terminal_panel_toggle").assertIsDisplayed()
 
                 // Agent selector chips were moved from ChatScreen into the navigation drawer
                 composeRule.onNodeWithText("Antigravity (agy)").assertDoesNotExist()
@@ -308,10 +308,12 @@ class MainActivityE2ETest {
                     .assertIsDisplayed()
                     .assertTextEquals("Termux Agent")
 
-                // Draft text survives switching between Chat and Terminal
+                // Draft text survives expanding and collapsing the Terminal panel
                 composeRule.onNodeWithTag("chat_input_field").performTextInput("Draft message")
-                composeRule.onNodeWithText("Terminal").performClick()
-                composeRule.onNodeWithText("Chat").performClick()
+                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
+                composeRule.onNodeWithTag("interactive_terminal_input").assertIsDisplayed()
+                composeRule.onNodeWithTag("chat_input_field").assertDoesNotExist()
+                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
                 composeRule.onNodeWithTag("chat_input_field").assertTextContains("Draft message")
                 composeRule.onNodeWithTag("chat_input_field").performTextClearance()
 
@@ -325,6 +327,52 @@ class MainActivityE2ETest {
                 }
                 composeRule.onNodeWithText("Hello agent").assertIsDisplayed()
                 assertTrue(SshSessionManager.chatMessages.value.any { it.content == "Hello agent" })
+            }
+        }
+    }
+
+    @Test
+    fun unifiedScreenKeepsTerminalMountedAndShowsChatAlongsideTerminal() {
+        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
+            ActivityScenario.launch(MainActivity::class.java).use {
+                drainStartedServices()
+
+                val connectState = connectTestServer(server.port)
+                assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
+
+                composeRule.waitUntil(timeoutMillis = 5_000) {
+                    SshSessionManager.ptyOutput.value.contains(":~$ ")
+                }
+                composeRule.onNodeWithTag("chat_input_field").assertIsDisplayed()
+                composeRule.onNodeWithTag("terminal_panel_toggle").assertIsDisplayed()
+                composeRule.onNodeWithTag("interactive_terminal_input").assertDoesNotExist()
+
+                composeRule.onNodeWithTag("chat_input_field").performTextInput("Hola panel")
+                composeRule.onNodeWithTag("chat_send_button").performClick()
+                composeRule.waitUntil(timeoutMillis = 5_000) {
+                    Shadows.shadowOf(Looper.getMainLooper()).idle()
+                    SshSessionManager.chatMessages.value.any { it.content == "Hola panel" }
+                }
+                composeRule.waitForIdle()
+
+                // Expand Terminal panel: Chat history and live Terminal remain visible together
+                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
+                composeRule.onNodeWithText("Hola panel").assertIsDisplayed()
+                composeRule.onNodeWithText("termux@local:~$ ", substring = true).assertIsDisplayed()
+                composeRule.onNodeWithTag("interactive_terminal_input").assertIsDisplayed()
+                composeRule.onNodeWithText("CTRL").assertIsDisplayed()
+                composeRule.onNodeWithText("ESC").assertIsDisplayed()
+
+                // Arm CTRL, collapse, re-expand, and type 'c' -> sticky modifier survives collapse
+                composeRule.onNodeWithText("CTRL").performClick()
+                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
+                composeRule.onNodeWithTag("interactive_terminal_input").assertDoesNotExist()
+                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
+                composeRule.onNodeWithTag("interactive_terminal_input").performTextInput("c")
+
+                composeRule.waitUntil(timeoutMillis = 5_000) {
+                    server.receivedRawString().contains("\u0003")
+                }
             }
         }
     }
@@ -345,10 +393,9 @@ class MainActivityE2ETest {
                 composeRule.onNodeWithTag("chat_send_button").performClick()
 
                 composeRule.waitUntil(timeoutMillis = 5_000) {
+                    Shadows.shadowOf(Looper.getMainLooper()).idle()
                     SshSessionManager.agentState.value == com.termux.agent.domain.model.AgentState.WORKING &&
-                        composeRule.onAllNodesWithText("check git")
-                            .fetchSemanticsNodes()
-                            .isNotEmpty()
+                        SshSessionManager.chatMessages.value.any { it.content == "check git" }
                 }
 
                 server.sendOutput(
