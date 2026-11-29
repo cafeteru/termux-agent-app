@@ -74,6 +74,11 @@ class SshPtySession {
     @Volatile
     private var lastOutputTimestamp: Long = 0L
     @Volatile
+    private var ptyOutputSeq: Long = 0L
+    @Volatile
+    private var agentLaunchedAtMs: Long = 0L
+    private var agentLaunchOutputSeq: Long = 0L
+    @Volatile
     private var ptyCols: Int = 80
     @Volatile
     private var ptyRows: Int = 24
@@ -113,9 +118,11 @@ class SshPtySession {
             shellDirty = false
             awaitingNewConversation = false
             agentProcessRunning = false
+            agentLaunchedAtMs = 0L
+            agentLaunchOutputSeq = 0L
+            ptyOutputSeq = 0L
             baselineConversationIds = emptySet()
             knownIdsByAgent.clear()
-            agentProcessRunning = false
             _agentSessions.value = emptyList()
             _agentSessionsError.value = null
             _agentSessionsLoading.value = false
@@ -195,6 +202,8 @@ class SshPtySession {
                 conversationGeneration++
                 awaitingNewConversation = false
                 agentProcessRunning = false
+                agentLaunchedAtMs = 0L
+                agentLaunchOutputSeq = 0L
                 baselineConversationIds = knownIdsByAgent[adapter.id.lowercase()].orEmpty()
                 _activeConversationId.value = null
                 _activeConversationTitle.value = null
@@ -393,9 +402,14 @@ class SshPtySession {
         }
 
         val command = adapter.launchConversationCommand(workspacePath, cleanId)
+        val seqBeforeLaunch = ptyOutputSeq
         val launched = sendCommand(command)
         if (launched) {
-            synchronized(lock) { agentProcessRunning = true }
+            synchronized(lock) {
+                agentProcessRunning = true
+                agentLaunchedAtMs = System.currentTimeMillis()
+                agentLaunchOutputSeq = seqBeforeLaunch
+            }
         }
         return launched
     }
@@ -454,9 +468,14 @@ class SshPtySession {
         if (needsReopen && !reopenShellChannel()) {
             return false
         }
+        val seqBeforeLaunch = ptyOutputSeq
         val launched = sendCommand(adapter.launchCommand(workspacePath))
         if (launched) {
-            synchronized(lock) { agentProcessRunning = true }
+            synchronized(lock) {
+                agentProcessRunning = true
+                agentLaunchedAtMs = System.currentTimeMillis()
+                agentLaunchOutputSeq = seqBeforeLaunch
+            }
         }
         return launched
     }
@@ -580,30 +599,66 @@ class SshPtySession {
     fun sendPrompt(text: String, workspacePath: String = ""): Boolean {
         val needsLaunch = synchronized(lock) { !agentProcessRunning }
         if (needsLaunch) {
-            if (!launchActiveAgent(workspacePath)) return false
-            val readyDeadline = System.currentTimeMillis() + 5_000L
-            while (System.currentTimeMillis() < readyDeadline) {
-                val lines = synchronized(lock) { terminalBuffer.getLines() }
-                if (_activeAdapter.value.isPromptReady(lines)) break
-                try {
-                    Thread.sleep(50)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    return false
+            _agentState.value = AgentState.WORKING
+            if (!launchActiveAgent(workspacePath)) {
+                _agentState.value = _activeAdapter.value.currentState
+                return false
+            }
+        }
+
+        val (launchedAt, launchSeq) = synchronized(lock) { agentLaunchedAtMs to agentLaunchOutputSeq }
+        if (launchedAt > 0L) {
+            val alreadyReady = synchronized(lock) {
+                ptyOutputSeq > launchSeq && _activeAdapter.value.isPromptReady(terminalBuffer.getLines())
+            }
+            if (!alreadyReady) {
+                val readyDeadline = launchedAt + 15_000L
+                var becameReady = false
+                while (System.currentTimeMillis() < readyDeadline) {
+                    val isReady = synchronized(lock) {
+                        ptyOutputSeq > launchSeq && _activeAdapter.value.isPromptReady(terminalBuffer.getLines())
+                    }
+                    if (isReady) {
+                        becameReady = true
+                        break
+                    }
+                    try {
+                        Thread.sleep(50)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        _agentState.value = _activeAdapter.value.currentState
+                        return false
+                    }
+                }
+                if (becameReady) {
+                    try {
+                        Thread.sleep(200)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        _agentState.value = _activeAdapter.value.currentState
+                        return false
+                    }
                 }
             }
-            // A timeout is a bounded fallback: deliver the prompt even if a CLI
-            // did not expose a recognizable prompt line, rather than losing it.
+            synchronized(lock) {
+                agentLaunchedAtMs = 0L
+                agentLaunchOutputSeq = 0L
+            }
         }
 
         val activeOutput = synchronized(lock) {
             if (channel?.isConnected == true) outputStream else null
-        } ?: return false
+        } ?: run {
+            _agentState.value = _activeAdapter.value.currentState
+            return false
+        }
 
         return try {
+            lastOutputTimestamp = System.currentTimeMillis()
             synchronized(ptyWriteLock) {
                 _activeAdapter.value.sendPrompt(activeOutput, text)
             }
+            lastOutputTimestamp = System.currentTimeMillis()
             synchronized(lock) {
                 shellDirty = true
                 val agentId = _activeAdapter.value.id
@@ -641,6 +696,7 @@ class SshPtySession {
             synchronized(ptyWriteLock) {
                 _activeAdapter.value.resolvePermission(activeOutput, allow, optionIndex)
             }
+            lastOutputTimestamp = System.currentTimeMillis()
             if (_adapterEvent.value is AdapterEvent.PermissionRequired) {
                 _adapterEvent.value = null
             }
@@ -739,7 +795,18 @@ class SshPtySession {
                 activeOutput.write(payload)
                 activeOutput.flush()
             }
-            shellDirty = true
+            val submitsLine = payload.any { it == '\r'.code.toByte() || it == '\n'.code.toByte() }
+            synchronized(lock) {
+                shellDirty = true
+                if (submitsLine &&
+                    _activeAdapter.value.supportsSessions &&
+                    _activeConversationId.value == null &&
+                    !awaitingNewConversation
+                ) {
+                    baselineConversationIds = knownIdsByAgent[_activeAdapter.value.id.lowercase()].orEmpty()
+                    awaitingNewConversation = true
+                }
+            }
             true
         } catch (_: Exception) {
             false
@@ -757,6 +824,10 @@ class SshPtySession {
             conversationGeneration++
             shellDirty = false
             awaitingNewConversation = false
+            agentProcessRunning = false
+            agentLaunchedAtMs = 0L
+            agentLaunchOutputSeq = 0L
+            ptyOutputSeq = 0L
             baselineConversationIds = emptySet()
             knownIdsByAgent.clear()
             clearSessionRefsLocked()
@@ -789,6 +860,8 @@ class SshPtySession {
             lastOutputTimestamp = 0L
             shellDirty = false
             agentProcessRunning = false
+            agentLaunchedAtMs = 0L
+            agentLaunchOutputSeq = 0L
             val detached = SessionResources(
                 input = inputStream,
                 output = outputStream,
@@ -895,11 +968,10 @@ class SshPtySession {
 
                 val chunk = decoder.decode(ByteBuffer.wrap(buffer, 0, bytesRead)).toString()
                 if (chunk.isEmpty()) continue
-                val now = System.currentTimeMillis()
-                val idleMs = if (lastOutputTimestamp > 0L) now - lastOutputTimestamp else 0L
-                lastOutputTimestamp = now
+                lastOutputTimestamp = System.currentTimeMillis()
 
                 val (rendered, commandLine, screenLines) = synchronized(lock) {
+                    ptyOutputSeq++
                     terminalBuffer.feed(chunk)
                     val renderedText = terminalBuffer.render()
                     val lineText = terminalBuffer.getCurrentLineText()
@@ -911,7 +983,7 @@ class SshPtySession {
                     _currentCommandLine.value = commandLine
                 }
 
-                val event = _activeAdapter.value.onScreenUpdated(screenLines, idleMs)
+                val event = _activeAdapter.value.onScreenUpdated(screenLines, 0L)
                 if (event != null) {
                     applyAdapterEvent(event)
                 }
@@ -931,7 +1003,10 @@ class SshPtySession {
             }
         } else event
         _adapterEvent.value = emitted
-        if (event is AdapterEvent.TurnCompleted && event.summary.isNotBlank()) {
+        if (!_activeAdapter.value.supportsSessions &&
+            event is AdapterEvent.TurnCompleted &&
+            event.summary.isNotBlank()
+        ) {
             synchronized(lock) {
                 _chatMessages.update { list ->
                     val lastAgent = list.lastOrNull { it.sender == "agent" }
@@ -967,11 +1042,13 @@ class SshPtySession {
                 if (lastTs > 0L && shellConnected) {
                     val idleMs = System.currentTimeMillis() - lastTs
                     val screenLines = synchronized(lock) { terminalBuffer.getLines() }
-                    val event = _activeAdapter.value.onScreenUpdated(screenLines, idleMs)
+                    val active = _activeAdapter.value
+                    val effectiveIdleMs = if (active.supportsSessions && active.currentState == AgentState.WORKING) 0L else idleMs
+                    val event = active.onScreenUpdated(screenLines, effectiveIdleMs)
                     if (event != null) {
                         applyAdapterEvent(event)
                     }
-                    _agentState.value = _activeAdapter.value.currentState
+                    _agentState.value = active.currentState
                 }
 
                 tick++
@@ -1146,7 +1223,8 @@ class SshPtySession {
                 _activeAdapter.value.currentState == AgentState.WORKING
             ) {
                 _activeAdapter.value.markCompleted()
-                _adapterEvent.value = AdapterEvent.TurnCompleted(latestNewAgentReply.content)
+                val turnId = synchronized(lock) { ++completedTurnCounter }
+                _adapterEvent.value = AdapterEvent.TurnCompleted(latestNewAgentReply.content, turnId)
                 _agentState.value = _activeAdapter.value.currentState
                 refreshAgentSessions()
             }

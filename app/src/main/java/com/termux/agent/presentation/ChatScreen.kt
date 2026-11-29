@@ -20,10 +20,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -94,7 +96,8 @@ fun ChatScreen(
     activeConversationId: String? = null,
     activeConversationTitle: String? = null,
     onOpenSessions: () -> Unit = {},
-    onNewSession: () -> Unit = {}
+    onNewSession: () -> Unit = {},
+    showInputBar: Boolean = true
 ) {
     val listState = rememberLazyListState()
     val supportsSessions = activeAdapter.supportsSessions
@@ -132,9 +135,10 @@ fun ChatScreen(
                 EmptyChatPlaceholder(
                     agentName = activeAdapter.name,
                     onPromptSelected = onPromptTextChange,
+                    showSuggestions = showInputBar,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(24.dp)
+                        .padding(if (showInputBar) 24.dp else 16.dp)
                 )
             } else {
                 LazyColumn(
@@ -164,18 +168,20 @@ fun ChatScreen(
             }
         }
 
-        HorizontalDivider()
+        if (showInputBar) {
+            HorizontalDivider()
 
-        ChatInputBar(
-            promptText = promptText,
-            agentName = activeAdapter.name,
-            agentState = agentState,
-            onTextChange = onPromptTextChange,
-            onSubmit = submitPrompt,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(8.dp)
-        )
+            ChatInputBar(
+                promptText = promptText,
+                agentName = activeAdapter.name,
+                agentState = agentState,
+                onTextChange = onPromptTextChange,
+                onSubmit = submitPrompt,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp)
+            )
+        }
     }
 }
 
@@ -284,17 +290,18 @@ private fun ChatMessageItem(message: ChatMessage, modifier: Modifier = Modifier)
 private fun EmptyChatPlaceholder(
     agentName: String,
     onPromptSelected: (String) -> Unit,
+    showSuggestions: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier,
+        modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.size(64.dp)
+            modifier = Modifier.size(if (showSuggestions) 64.dp else 48.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Text(
@@ -305,7 +312,7 @@ private fun EmptyChatPlaceholder(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(if (showSuggestions) 16.dp else 10.dp))
 
         Text(
             text = "Conversación con $agentName",
@@ -316,40 +323,46 @@ private fun EmptyChatPlaceholder(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = "Elige una acción rápida o escribe un prompt.",
+            text = if (showSuggestions) {
+                "Elige una acción rápida o escribe un prompt."
+            } else {
+                "Los mensajes de la sesión aparecerán aquí."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        if (showSuggestions) {
+            Spacer(modifier = Modifier.height(16.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-        ) {
-            SuggestionChip(
-                onClick = { onPromptSelected("git status") },
-                label = { Text("git status") }
-            )
-            SuggestionChip(
-                onClick = { onPromptSelected("Explicar código") },
-                label = { Text("Explicar código") }
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-        ) {
-            SuggestionChip(
-                onClick = { onPromptSelected("Revisar error") },
-                label = { Text("Revisar error") }
-            )
-            SuggestionChip(
-                onClick = { onPromptSelected("Analizar cambios") },
-                label = { Text("Analizar cambios") }
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            ) {
+                SuggestionChip(
+                    onClick = { onPromptSelected("git status") },
+                    label = { Text("git status") }
+                )
+                SuggestionChip(
+                    onClick = { onPromptSelected("Explicar código") },
+                    label = { Text("Explicar código") }
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            ) {
+                SuggestionChip(
+                    onClick = { onPromptSelected("Revisar error") },
+                    label = { Text("Revisar error") }
+                )
+                SuggestionChip(
+                    onClick = { onPromptSelected("Analizar cambios") },
+                    label = { Text("Analizar cambios") }
+                )
+            }
         }
     }
 }

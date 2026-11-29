@@ -3,15 +3,17 @@ package com.termux.agent.infrastructure.agent
 import com.termux.agent.domain.model.AdapterEvent
 import com.termux.agent.domain.model.AgentState
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 
 class CopilotAdapterTest {
 
-    private val adapter = CopilotAdapter()
+    private val adapter = CopilotAdapter(enterDelayMs = 0L)
 
     @Test
     fun testLaunchCommandWithAndWithoutWorkspace() {
@@ -131,5 +133,45 @@ class CopilotAdapterTest {
         assertTrue(completed is AdapterEvent.TurnCompleted)
         assertEquals("All tasks finished successfully.", (completed as AdapterEvent.TurnCompleted).summary)
         assertEquals(AgentState.COMPLETED, adapter.currentState)
+    }
+
+    @Test
+    fun testSendPromptFlushesTextAndCarriageReturnSeparately() {
+        val flushedChunks = mutableListOf<String>()
+        val buffer = ByteArrayOutputStream()
+        val recordingOut = object : OutputStream() {
+            override fun write(b: Int) { buffer.write(b) }
+            override fun write(b: ByteArray, off: Int, len: Int) { buffer.write(b, off, len) }
+            override fun flush() {
+                if (buffer.size() > 0) {
+                    flushedChunks.add(buffer.toString(Charsets.UTF_8.name()))
+                    buffer.reset()
+                }
+            }
+        }
+
+        adapter.sendPrompt(recordingOut, "haz pull\n")
+        assertEquals(listOf("haz pull", "\r"), flushedChunks)
+    }
+
+    @Test
+    fun testPromptReadyIgnoresBashAndUnsubmittedPromptDoesNotCompleteTurn() {
+        assertFalse(adapter.isPromptReady(listOf("u0_a246@localhost:~$ ")))
+        assertFalse(adapter.isPromptReady(listOf("~/termux-agent-app $ ")))
+        assertTrue(adapter.isPromptReady(listOf("❯ ")))
+        assertTrue(adapter.isPromptReady(listOf("> ")))
+        assertTrue(adapter.isPromptReady(listOf("copilot>")))
+
+        adapter.sendPrompt(ByteArrayOutputStream(), "haz pull")
+        val event = adapter.onScreenUpdated(
+            listOf(
+                "Run on: This computer ctrl+e change envir...",
+                "────────────────────────────────────────",
+                "> haz pull"
+            ),
+            idleMs = 1_000
+        )
+        assertNull(event)
+        assertEquals(AgentState.WORKING, adapter.currentState)
     }
 }

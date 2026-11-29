@@ -176,8 +176,15 @@ class FakeSshPtyServer(
                 exitCallback?.onExit(0)
                 return false
             }
+            val isAgentLaunch = cmd == "agy" ||
+                cmd == "copilot" ||
+                cmd.endsWith(" && agy") ||
+                cmd.endsWith(" && copilot") ||
+                cmd.contains("agy --conversation ") ||
+                cmd.contains("copilot --resume=")
+            val response = if (isAgentLaunch) "ACK:$cmd\r\n❯ \r\n" else "ACK:$cmd\r\n"
             synchronized(outputLock) {
-                out.write("ACK:$cmd\r\n".toByteArray(Charsets.UTF_8))
+                out.write(response.toByteArray(Charsets.UTF_8))
                 out.flush()
             }
             return true

@@ -20,9 +20,9 @@ layer does not branch on agent IDs.
 - Password and generated SSH public-key authentication.
 - Agent selector for `agy` and `copilot`.
 - Workspace browser that launches the selected agent in a project directory.
-- Native Chat view with Markdown, tool-call details, and permission cards.
-- Native Terminal view for direct commands and raw keys such as `Ctrl`, `Alt`,
-  `Tab`, arrows, and `Esc`.
+- Native Chat view with Markdown, tool-call details, and permission cards,
+  paired with an always-mounted collapsible Terminal panel for direct commands
+  and raw keys such as `Ctrl`, `Alt`, `Tab`, arrows, and `Esc`.
 - Dynamic PTY dimensions from the rendered terminal size and the Android IME,
   plus Termux-style sticky `Ctrl`/`Alt`, extra keys, and direct terminal focus.
 - Compact navigation drawer with segmented agent selection, workspace/session
@@ -155,9 +155,9 @@ Adapter-specific launch and resume behavior:
 Session listing, transcript reads, and workspace browsing use short-lived SSH
 `exec` channels. The interactive agent itself uses one persistent PTY shell.
 
-The Compose Terminal tab calculates PTY columns and rows from the monospaced
-character size and the rendered terminal surface, including the visible IME
-area. JSch receives `setPtySize` updates when the layout or keyboard changes.
+The Compose collapsible Terminal panel stays mounted alongside Chat and
+calculates PTY columns and rows from the monospaced character size and the
+rendered terminal surface, including the visible IME area. JSch receives `setPtySize` updates when the layout or keyboard changes.
 The ANSI parser filters unsupported OSC/CSI sequences and keeps terminal text
 strictly monospaced. The SSH configuration and navigation drawer are split into
 focused Compose components, with `MainActivity` limited to edge-to-edge setup

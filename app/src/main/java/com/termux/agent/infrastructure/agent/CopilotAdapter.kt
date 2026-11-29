@@ -8,7 +8,7 @@ import com.termux.agent.domain.model.AgentState
 import com.termux.agent.domain.model.ChatMessage
 import java.io.OutputStream
 
-class CopilotAdapter : AgentAdapter {
+class CopilotAdapter(private val enterDelayMs: Long = 150L) : AgentAdapter {
     override val id: String = "copilot"
     override val name: String = "GitHub Copilot CLI"
     override val displayName: String = "Copilot"
@@ -37,7 +37,18 @@ class CopilotAdapter : AgentAdapter {
         CopilotTranscriptParser.parseLine(jsonLine, fallbackStepIndex)
 
     override fun sendPrompt(ptyOutput: OutputStream, text: String) {
-        ptyOutput.write(text.toByteArray(Charsets.UTF_8))
+        val clean = text.trimEnd('\r', '\n')
+        if (clean.isNotEmpty()) {
+            ptyOutput.write(clean.toByteArray(Charsets.UTF_8))
+            ptyOutput.flush()
+            if (enterDelayMs > 0L) {
+                try {
+                    Thread.sleep(enterDelayMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+        }
         ptyOutput.write("\r".toByteArray(Charsets.UTF_8))
         ptyOutput.flush()
         _currentState = AgentState.WORKING
@@ -79,9 +90,15 @@ class CopilotAdapter : AgentAdapter {
     }
 
     override fun isPromptReady(screenLines: List<String>): Boolean =
-        screenLines.takeLast(10).any {
-            val line = it.trim()
-            isPromptLine(line) || line.contains(":~$ ") || line.endsWith("$ ")
+        screenLines.takeLast(10).any { raw ->
+            val line = raw.trim()
+            line == "❯" ||
+                line.startsWith("❯ ") ||
+                line == "›" ||
+                line.startsWith("› ") ||
+                line == ">" ||
+                line.startsWith("> ") ||
+                line.endsWith("copilot>")
         }
 
     override fun onScreenUpdated(screenLines: List<String>, idleMs: Long): AdapterEvent? {
@@ -192,8 +209,13 @@ class CopilotAdapter : AgentAdapter {
 
     private fun isPromptLine(line: String): Boolean {
         val trimmed = line.trim()
-        val promptSuffixes = listOf("copilot>", "? ", "❯", ">", "$")
-        return promptSuffixes.any { trimmed == it || trimmed.startsWith(it) || trimmed.endsWith(" $it") }
+        return trimmed == "copilot>" ||
+            trimmed.endsWith(" copilot>") ||
+            trimmed == "❯" ||
+            trimmed == "›" ||
+            trimmed == ">" ||
+            trimmed == "$" ||
+            trimmed.endsWith(" $")
     }
 
     private fun extractSummary(lines: List<String>, promptIndex: Int = lines.lastIndex): String {
