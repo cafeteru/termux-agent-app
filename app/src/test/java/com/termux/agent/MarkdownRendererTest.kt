@@ -1,5 +1,9 @@
 package com.termux.agent
 
+import com.termux.agent.presentation.MarkdownHeader
+import com.termux.agent.presentation.MarkdownParagraph
+import com.termux.agent.presentation.MarkdownCodeBlock
+import com.termux.agent.presentation.MarkdownBulletItem
 import com.termux.agent.presentation.*
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -22,24 +26,24 @@ class MarkdownRendererTest {
         val blocks = MarkdownParser.parse(markdown)
         assertEquals(5, blocks.size)
 
-        assertTrue(blocks[0] is MarkdownBlock.Header)
-        val h1 = blocks[0] as MarkdownBlock.Header
+        assertTrue(blocks[0] is MarkdownHeader)
+        val h1 = blocks[0] as MarkdownHeader
         assertEquals(1, h1.level)
         assertEquals("Header 1", h1.text)
 
-        assertTrue(blocks[1] is MarkdownBlock.Paragraph)
-        val p1 = blocks[1] as MarkdownBlock.Paragraph
+        assertTrue(blocks[1] is MarkdownParagraph)
+        val p1 = blocks[1] as MarkdownParagraph
         assertEquals("This is a normal paragraph with **bold** text.", p1.text)
 
-        assertTrue(blocks[2] is MarkdownBlock.Header)
-        val h2 = blocks[2] as MarkdownBlock.Header
+        assertTrue(blocks[2] is MarkdownHeader)
+        val h2 = blocks[2] as MarkdownHeader
         assertEquals(2, h2.level)
         assertEquals("Header 2", h2.text)
 
-        assertTrue(blocks[3] is MarkdownBlock.Paragraph)
+        assertTrue(blocks[3] is MarkdownParagraph)
 
-        assertTrue(blocks[4] is MarkdownBlock.Header)
-        val h3 = blocks[4] as MarkdownBlock.Header
+        assertTrue(blocks[4] is MarkdownHeader)
+        val h3 = blocks[4] as MarkdownHeader
         assertEquals(3, h3.level)
         assertEquals("Header 3", h3.text)
     }
@@ -59,13 +63,13 @@ class MarkdownRendererTest {
         val blocks = MarkdownParser.parse(markdown)
         assertEquals(3, blocks.size)
 
-        assertTrue(blocks[0] is MarkdownBlock.Paragraph)
-        assertTrue(blocks[1] is MarkdownBlock.CodeBlock)
-        val code = blocks[1] as MarkdownBlock.CodeBlock
+        assertTrue(blocks[0] is MarkdownParagraph)
+        assertTrue(blocks[1] is MarkdownCodeBlock)
+        val code = blocks[1] as MarkdownCodeBlock
         assertEquals("kotlin", code.language)
         assertEquals("fun main() {\n    println(\"Hello Termux\")\n}", code.code)
 
-        assertTrue(blocks[2] is MarkdownBlock.Paragraph)
+        assertTrue(blocks[2] is MarkdownParagraph)
     }
 
     @Test
@@ -80,15 +84,15 @@ class MarkdownRendererTest {
         val blocks = MarkdownParser.parse(markdown)
         assertEquals(4, blocks.size)
 
-        assertTrue(blocks[0] is MarkdownBlock.Paragraph)
-        assertTrue(blocks[1] is MarkdownBlock.BulletItem)
-        assertEquals("Item one", (blocks[1] as MarkdownBlock.BulletItem).text)
+        assertTrue(blocks[0] is MarkdownParagraph)
+        assertTrue(blocks[1] is MarkdownBulletItem)
+        assertEquals("Item one", (blocks[1] as MarkdownBulletItem).text)
 
-        assertTrue(blocks[2] is MarkdownBlock.BulletItem)
-        assertEquals("Item two with `code`", (blocks[2] as MarkdownBlock.BulletItem).text)
+        assertTrue(blocks[2] is MarkdownBulletItem)
+        assertEquals("Item two with `code`", (blocks[2] as MarkdownBulletItem).text)
 
-        assertTrue(blocks[3] is MarkdownBlock.BulletItem)
-        assertEquals("Item three", (blocks[3] as MarkdownBlock.BulletItem).text)
+        assertTrue(blocks[3] is MarkdownBulletItem)
+        assertEquals("Item three", (blocks[3] as MarkdownBulletItem).text)
     }
 
     @Test

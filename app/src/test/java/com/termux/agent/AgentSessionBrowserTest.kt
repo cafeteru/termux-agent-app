@@ -1,5 +1,7 @@
 package com.termux.agent
 
+import com.termux.agent.infrastructure.ssh.AgentSessionListingSuccess
+import com.termux.agent.infrastructure.ssh.AgentSessionListingError
 import com.termux.agent.infrastructure.agent.AdapterRegistry
 import com.termux.agent.infrastructure.ssh.*
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -72,8 +74,8 @@ class AgentSessionBrowserTest {
             "../bad-id\tIgnored\t\t\t1\t0\n"
 
         val result = AgentSessionBrowser.parseSessionsOutput(raw, exitStatus = 0)
-        assertTrue(result is AgentSessionListingResult.Success)
-        val sessions = (result as AgentSessionListingResult.Success).sessions
+        assertTrue(result is AgentSessionListingSuccess)
+        val sessions = (result as AgentSessionListingSuccess).sessions
         assertEquals(2, sessions.size)
         assertEquals(
             AgentSessionSummary(
@@ -99,11 +101,11 @@ class AgentSessionBrowserTest {
         )
 
         assertEquals(
-            AgentSessionListingResult.Error("Error al listar sesiones (código 2)."),
+            AgentSessionListingError("Error al listar sesiones (código 2)."),
             AgentSessionBrowser.parseSessionsOutput(raw, exitStatus = 2)
         )
         assertEquals(
-            AgentSessionListingResult.Error("Respuesta inesperada al listar sesiones."),
+            AgentSessionListingError("Respuesta inesperada al listar sesiones."),
             AgentSessionBrowser.parseSessionsOutput("no marker here", exitStatus = 0)
         )
     }
@@ -180,7 +182,7 @@ class AgentSessionBrowserTest {
         )
         val emptyHome = File(tempFolder, "empty-agy-home").apply { mkdirs() }
         assertEquals(
-            AgentSessionListingResult.Success(emptyList()),
+            AgentSessionListingSuccess(emptyList()),
             runSessionsCommand(AgentSessionBrowser.LIST_AGY_SESSIONS_COMMAND, emptyHome.absolutePath)
         )
 
@@ -195,10 +197,10 @@ class AgentSessionBrowserTest {
         newTranscript.setLastModified(1_800_000_000_000L)
 
         val fallbackResult = runSessionsCommand(AgentSessionBrowser.LIST_AGY_SESSIONS_COMMAND, fallbackHome.absolutePath)
-        assertTrue(fallbackResult is AgentSessionListingResult.Success, "Expected Success but got $fallbackResult")
+        assertTrue(fallbackResult is AgentSessionListingSuccess, "Expected Success but got $fallbackResult")
         assertEquals(
             listOf("sess-new", "sess-old"),
-            (fallbackResult as AgentSessionListingResult.Success).sessions.map { it.id }
+            (fallbackResult as AgentSessionListingSuccess).sessions.map { it.id }
         )
         assertEquals(
             listOf("sess-new", "sess-old"),
@@ -243,8 +245,8 @@ class AgentSessionBrowserTest {
         assertEquals(0, pyExit)
 
         val dbResult = runSessionsCommand(AgentSessionBrowser.LIST_AGY_SESSIONS_COMMAND, dbHome.absolutePath)
-        assertTrue(dbResult is AgentSessionListingResult.Success, "Expected Success but got $dbResult")
-        val dbSessions = (dbResult as AgentSessionListingResult.Success).sessions
+        assertTrue(dbResult is AgentSessionListingSuccess, "Expected Success but got $dbResult")
+        val dbSessions = (dbResult as AgentSessionListingSuccess).sessions
         assertEquals(listOf("id-running", "id-older"), dbSessions.map { it.id })
         assertTrue(dbSessions[0].isRunning)
         assertFalse(dbSessions[1].isRunning)
@@ -261,7 +263,7 @@ class AgentSessionBrowserTest {
         )
         val emptyHome = File(tempFolder, "empty-copilot-home").apply { mkdirs() }
         assertEquals(
-            AgentSessionListingResult.Success(emptyList()),
+            AgentSessionListingSuccess(emptyList()),
             runSessionsCommand(AgentSessionBrowser.LIST_COPILOT_SESSIONS_COMMAND, emptyHome.absolutePath)
         )
 
@@ -286,8 +288,8 @@ class AgentSessionBrowserTest {
         )
 
         val fallbackResult = runSessionsCommand(AgentSessionBrowser.LIST_COPILOT_SESSIONS_COMMAND, fallbackHome.absolutePath)
-        assertTrue(fallbackResult is AgentSessionListingResult.Success, "Expected Success but got $fallbackResult")
-        val fallbackSessions = (fallbackResult as AgentSessionListingResult.Success).sessions
+        assertTrue(fallbackResult is AgentSessionListingSuccess, "Expected Success but got $fallbackResult")
+        val fallbackSessions = (fallbackResult as AgentSessionListingSuccess).sessions
         assertEquals(listOf("cop-new", "cop-old"), fallbackSessions.map { it.id })
         assertEquals(listOf("New Copilot", "Old Copilot"), fallbackSessions.map { it.title })
         assertEquals(listOf("/home/termux/app", "/home/termux/notes"), fallbackSessions.map { it.workspacePath })
@@ -342,8 +344,8 @@ class AgentSessionBrowserTest {
         assertEquals(0, pyExit)
 
         val dbResult = runSessionsCommand(AgentSessionBrowser.LIST_COPILOT_SESSIONS_COMMAND, dbHome.absolutePath)
-        assertTrue(dbResult is AgentSessionListingResult.Success, "Expected Success but got $dbResult")
-        val dbSessions = (dbResult as AgentSessionListingResult.Success).sessions
+        assertTrue(dbResult is AgentSessionListingSuccess, "Expected Success but got $dbResult")
+        val dbSessions = (dbResult as AgentSessionListingSuccess).sessions
         assertEquals(listOf("cop-1", "cop-2"), dbSessions.map { it.id })
         assertEquals("Review Agent Skills", dbSessions[0].title)
         assertEquals("/home/termux/balearia-ia", dbSessions[0].workspacePath)

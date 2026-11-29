@@ -1,5 +1,9 @@
 package com.termux.agent.presentation
 
+import com.termux.agent.infrastructure.ssh.ConnectionChecking
+import com.termux.agent.infrastructure.ssh.ConnectionConnected
+import com.termux.agent.infrastructure.ssh.ConnectionError
+import com.termux.agent.infrastructure.ssh.ConnectionDisconnected
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -233,16 +237,16 @@ internal fun SshConfigScreenContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     val statusText = when (sessionState) {
-                        ConnectionState.Checking -> "Conectando"
-                        is ConnectionState.Connected -> "Conectado"
-                        is ConnectionState.Error -> "Error SSH"
-                        ConnectionState.Disconnected -> "Inactivo"
+                        ConnectionChecking -> "Conectando"
+                        is ConnectionConnected -> "Conectado"
+                        is ConnectionError -> "Error SSH"
+                        ConnectionDisconnected -> "Inactivo"
                     }
                     val statusColor = when (sessionState) {
-                        ConnectionState.Checking -> MaterialTheme.colorScheme.tertiary
-                        is ConnectionState.Connected -> MaterialTheme.colorScheme.primary
-                        is ConnectionState.Error -> MaterialTheme.colorScheme.error
-                        ConnectionState.Disconnected -> MaterialTheme.colorScheme.outline
+                        ConnectionChecking -> MaterialTheme.colorScheme.tertiary
+                        is ConnectionConnected -> MaterialTheme.colorScheme.primary
+                        is ConnectionError -> MaterialTheme.colorScheme.error
+                        ConnectionDisconnected -> MaterialTheme.colorScheme.outline
                     }
                     Surface(
                         shape = MaterialTheme.shapes.small,
@@ -278,7 +282,7 @@ internal fun SshConfigScreenContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (sessionState !is ConnectionState.Disconnected) {
+                    if (sessionState !is ConnectionDisconnected) {
                         OutlinedButton(
                             onClick = onDisconnect,
                             modifier = Modifier.weight(1f)
@@ -288,7 +292,7 @@ internal fun SshConfigScreenContent(
                     }
                     Button(
                         onClick = onSaveAndConnect,
-                        enabled = sessionState !is ConnectionState.Checking,
+                        enabled = sessionState !is ConnectionChecking,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Guardar y Conectar")
@@ -416,16 +420,16 @@ internal fun ConnectionStatusBanner(
     modifier: Modifier = Modifier
 ) {
     val (message, color) = when (state) {
-        ConnectionState.Checking -> {
+        ConnectionChecking -> {
             "Detectando Termux y conectando por SSH..." to MaterialTheme.colorScheme.onSurface
         }
-        is ConnectionState.Connected -> {
+        is ConnectionConnected -> {
             "Termux conectado (${state.host}:${state.port})\nServidor: ${state.serverBanner}" to MaterialTheme.colorScheme.primary
         }
-        is ConnectionState.Error -> {
+        is ConnectionError -> {
             "Error detectado: ${state.reason}" to MaterialTheme.colorScheme.error
         }
-        ConnectionState.Disconnected -> {
+        ConnectionDisconnected -> {
             "Sesión SSH desconectada." to MaterialTheme.colorScheme.onSurfaceVariant
         }
     }

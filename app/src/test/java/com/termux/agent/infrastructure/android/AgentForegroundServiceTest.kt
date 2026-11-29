@@ -1,5 +1,7 @@
 package com.termux.agent.infrastructure.android
 
+import com.termux.agent.domain.model.AdapterPermissionRequired
+import com.termux.agent.domain.model.AdapterTurnCompleted
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
@@ -99,7 +101,7 @@ class AgentForegroundServiceTest {
         }
         SshSessionManager.setActiveAdapter(mockAdapter)
 
-        val permissionEvent = AdapterEvent.PermissionRequired(
+        val permissionEvent = AdapterPermissionRequired(
             id = "perm_1",
             tool = "run_command",
             command = "rm -rf /tmp/test"
@@ -139,7 +141,7 @@ class AgentForegroundServiceTest {
         val shadowManager = Shadows.shadowOf(notificationManager)
 
         val turnCompletedEvent =
-            AdapterEvent.TurnCompleted(summary = "Build succeeded with 0 errors.")
+            AdapterTurnCompleted(summary = "Build succeeded with 0 errors.")
         SshSessionManager.emitAdapterEventForTesting(turnCompletedEvent)
 
         val notification =
@@ -196,7 +198,7 @@ class AgentForegroundServiceTest {
         SshSessionManager.setActiveAdapter(testAdapter)
 
         // Post permission notification
-        val permissionEvent = AdapterEvent.PermissionRequired(
+        val permissionEvent = AdapterPermissionRequired(
             id = "perm_1",
             tool = "run_command",
             command = "git push"

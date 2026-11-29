@@ -1,5 +1,8 @@
 package com.termux.agent.infrastructure.agent
 
+import com.termux.agent.domain.model.AdapterStateChanged
+import com.termux.agent.domain.model.AdapterPermissionRequired
+import com.termux.agent.domain.model.AdapterTurnCompleted
 import com.termux.agent.domain.model.AdapterEvent
 import com.termux.agent.domain.model.AgentState
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -89,9 +92,9 @@ class AgyAdapterTest {
 
         val event = adapter.onScreenUpdated(screenLines, idleMs = 100)
         assertNotNull(event)
-        assertTrue(event is AdapterEvent.PermissionRequired)
+        assertTrue(event is AdapterPermissionRequired)
 
-        val perm = event as AdapterEvent.PermissionRequired
+        val perm = event as AdapterPermissionRequired
         assertEquals("run_command", perm.tool)
         assertEquals("git status", perm.command)
         assertEquals(AgentState.WAITING_PERMISSION, adapter.currentState)
@@ -119,15 +122,15 @@ class AgyAdapterTest {
         // idleMs >= 500ms -> TurnCompleted emitted
         val completed = adapter.onScreenUpdated(screenLines, idleMs = 600)
         assertNotNull(completed)
-        assertTrue(completed is AdapterEvent.TurnCompleted)
-        assertEquals("Summary: 3 commits added, branch is clean.", (completed as AdapterEvent.TurnCompleted).summary)
+        assertTrue(completed is AdapterTurnCompleted)
+        assertEquals("Summary: 3 commits added, branch is clean.", (completed as AdapterTurnCompleted).summary)
         assertEquals(AgentState.COMPLETED, adapter.currentState)
 
         // idleMs >= 2000ms -> returns to IDLE
         val idleEvent = adapter.onScreenUpdated(screenLines, idleMs = 2100)
         assertNotNull(idleEvent)
-        assertTrue(idleEvent is AdapterEvent.StateChanged)
-        assertEquals(AgentState.IDLE, (idleEvent as AdapterEvent.StateChanged).state)
+        assertTrue(idleEvent is AdapterStateChanged)
+        assertEquals(AgentState.IDLE, (idleEvent as AdapterStateChanged).state)
         assertEquals(AgentState.IDLE, adapter.currentState)
     }
 
@@ -146,10 +149,10 @@ class AgyAdapterTest {
 
         val completed = adapter.onScreenUpdated(screenLines, idleMs = 600)
         assertNotNull(completed)
-        assertTrue(completed is AdapterEvent.TurnCompleted)
+        assertTrue(completed is AdapterTurnCompleted)
         assertEquals(
             "Sí, puedo escribir y responder en el chat sin problemas.",
-            (completed as AdapterEvent.TurnCompleted).summary
+            (completed as AdapterTurnCompleted).summary
         )
         assertEquals(AgentState.COMPLETED, adapter.currentState)
     }
@@ -161,9 +164,9 @@ class AgyAdapterTest {
 
         val screenLines = agyFourOptionScreen()
         val event = testAdapter.onScreenUpdated(screenLines, idleMs = 1000)
-        assertTrue(event is AdapterEvent.PermissionRequired)
+        assertTrue(event is AdapterPermissionRequired)
 
-        val perm = event as AdapterEvent.PermissionRequired
+        val perm = event as AdapterPermissionRequired
         assertEquals("Command", perm.tool)
         assertTrue(perm.command.contains("git -C"))
         assertTrue(perm.command.contains("branch -a -vv && git -C..."))
@@ -234,7 +237,7 @@ class AgyAdapterTest {
         val testAdapter = AgyAdapter(interKeyDelayMs = 0L)
         val screenLines = agyFourOptionScreen()
 
-        assertTrue(testAdapter.onScreenUpdated(screenLines, idleMs = 100) is AdapterEvent.PermissionRequired)
+        assertTrue(testAdapter.onScreenUpdated(screenLines, idleMs = 100) is AdapterPermissionRequired)
         testAdapter.resolvePermission(ByteArrayOutputStream(), allow = true, optionIndex = 1)
         assertEquals(AgentState.WORKING, testAdapter.currentState)
 
@@ -246,12 +249,12 @@ class AgyAdapterTest {
         assertNull(testAdapter.onScreenUpdated(listOf("Running command..."), idleMs = 100))
 
         // Next permission request can emit again
-        assertTrue(testAdapter.onScreenUpdated(screenLines, idleMs = 100) is AdapterEvent.PermissionRequired)
+        assertTrue(testAdapter.onScreenUpdated(screenLines, idleMs = 100) is AdapterPermissionRequired)
         assertEquals(AgentState.WAITING_PERMISSION, testAdapter.currentState)
 
         // External dismissal from Terminal emits StateChanged(WORKING)
         val dismissedEvent = testAdapter.onScreenUpdated(listOf("Running command..."), idleMs = 100)
-        assertEquals(AdapterEvent.StateChanged(AgentState.WORKING), dismissedEvent)
+        assertEquals(AdapterStateChanged(AgentState.WORKING), dismissedEvent)
         assertEquals(AgentState.WORKING, testAdapter.currentState)
     }
 

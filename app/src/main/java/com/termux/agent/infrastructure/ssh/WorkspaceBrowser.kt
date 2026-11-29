@@ -1,10 +1,5 @@
 package com.termux.agent.infrastructure.ssh
 
-sealed interface DirectoryListingResult {
-    data class Success(val currentPath: String, val subdirectories: List<String>) : DirectoryListingResult
-    data class Error(val message: String) : DirectoryListingResult
-}
-
 object WorkspaceBrowser {
     internal const val MARKER = "__TERMUX_AGENT_LS__\u0000"
 
@@ -24,15 +19,15 @@ object WorkspaceBrowser {
 
     fun parseDirectoryListingOutput(rawOutput: String, exitStatus: Int): DirectoryListingResult {
         when (exitStatus) {
-            1 -> return DirectoryListingResult.Error("No se pudo abrir el directorio.")
-            2 -> return DirectoryListingResult.Error("Sin permiso de lectura en este directorio.")
+            1 -> return DirectoryListingError("No se pudo abrir el directorio.")
+            2 -> return DirectoryListingError("Sin permiso de lectura en este directorio.")
             0 -> Unit
-            else -> return DirectoryListingResult.Error("Error al listar directorios (código $exitStatus).")
+            else -> return DirectoryListingError("Error al listar directorios (código $exitStatus).")
         }
 
         val markerIndex = rawOutput.indexOf(MARKER)
         if (markerIndex < 0) {
-            return DirectoryListingResult.Error("Respuesta inesperada al listar directorios.")
+            return DirectoryListingError("Respuesta inesperada al listar directorios.")
         }
 
         val payload = rawOutput.substring(markerIndex + MARKER.length)
@@ -43,7 +38,7 @@ object WorkspaceBrowser {
             ?.trim()
             .orEmpty()
         if (currentPath.isEmpty()) {
-            return DirectoryListingResult.Error("Respuesta inesperada al listar directorios.")
+            return DirectoryListingError("Respuesta inesperada al listar directorios.")
         }
 
         val subdirectories = parts
@@ -53,7 +48,7 @@ object WorkspaceBrowser {
             .distinct()
             .sortedWith(String.CASE_INSENSITIVE_ORDER)
 
-        return DirectoryListingResult.Success(currentPath = currentPath, subdirectories = subdirectories)
+        return DirectoryListingSuccess(currentPath = currentPath, subdirectories = subdirectories)
     }
 
     fun parentPath(path: String): String? {

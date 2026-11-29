@@ -1,5 +1,11 @@
 package com.termux.agent.infrastructure.android
 
+import com.termux.agent.domain.model.AdapterPermissionRequired
+import com.termux.agent.domain.model.AdapterTurnCompleted
+import com.termux.agent.infrastructure.ssh.ConnectionChecking
+import com.termux.agent.infrastructure.ssh.ConnectionConnected
+import com.termux.agent.infrastructure.ssh.ConnectionError
+import com.termux.agent.infrastructure.ssh.ConnectionDisconnected
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -106,7 +112,7 @@ class AgentForegroundService : Service() {
             launch {
                 SshSessionManager.connectionState.collect { state ->
                     updateNotification(state)
-                    if (state !is ConnectionState.Connected) {
+                    if (state !is ConnectionConnected) {
                         cancelPermissionNotification()
                     }
                 }
@@ -128,8 +134,8 @@ class AgentForegroundService : Service() {
 
     private fun handleAdapterEvent(event: AdapterEvent?) {
         when (event) {
-            is AdapterEvent.PermissionRequired -> showPermissionNotification(event)
-            is AdapterEvent.TurnCompleted -> {
+            is AdapterPermissionRequired -> showPermissionNotification(event)
+            is AdapterTurnCompleted -> {
                 cancelPermissionNotification()
                 showTurnCompletedNotification(event)
             }
@@ -155,7 +161,7 @@ class AgentForegroundService : Service() {
         manager.notify(NOTIFICATION_ID, buildNotification(state))
     }
 
-    private fun showPermissionNotification(event: AdapterEvent.PermissionRequired) {
+    private fun showPermissionNotification(event: AdapterPermissionRequired) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         val agentName = SshSessionManager.activeAdapter.value.name
         val title = "Permiso requerido ($agentName)"
@@ -211,7 +217,7 @@ class AgentForegroundService : Service() {
         manager.notify(NOTIFICATION_ID_PERMISSION, notification)
     }
 
-    private fun showTurnCompletedNotification(event: AdapterEvent.TurnCompleted) {
+    private fun showTurnCompletedNotification(event: AdapterTurnCompleted) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         val agentName = SshSessionManager.activeAdapter.value.name
         val title = "Tarea completada ($agentName)"
@@ -278,10 +284,10 @@ class AgentForegroundService : Service() {
 
     private fun buildNotification(state: ConnectionState): Notification {
         val text = when (state) {
-            ConnectionState.Checking -> "Conectando por SSH a Termux..."
-            is ConnectionState.Connected -> "Conectado (${state.host}:${state.port})"
-            is ConnectionState.Error -> "Error: ${state.reason}"
-            ConnectionState.Disconnected -> "Desconectado de Termux"
+            ConnectionChecking -> "Conectando por SSH a Termux..."
+            is ConnectionConnected -> "Conectado (${state.host}:${state.port})"
+            is ConnectionError -> "Error: ${state.reason}"
+            ConnectionDisconnected -> "Desconectado de Termux"
         }
         val openAppIntent = PendingIntent.getActivity(
             this,

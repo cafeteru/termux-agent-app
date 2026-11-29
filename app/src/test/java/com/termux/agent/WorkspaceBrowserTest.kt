@@ -1,5 +1,7 @@
 package com.termux.agent
 
+import com.termux.agent.infrastructure.ssh.DirectoryListingSuccess
+import com.termux.agent.infrastructure.ssh.DirectoryListingError
 import com.termux.agent.infrastructure.ssh.*
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -46,8 +48,8 @@ class WorkspaceBrowserTest {
             WorkspaceBrowser.MARKER +
             "/home/termux\u0000zeta\u0000Alpha\u0000.\u0000..\u0000alpha\u0000beta\u0000"
         val result = WorkspaceBrowser.parseDirectoryListingOutput(raw, exitStatus = 0)
-        assertTrue(result is DirectoryListingResult.Success)
-        val success = result as DirectoryListingResult.Success
+        assertTrue(result is DirectoryListingSuccess)
+        val success = result as DirectoryListingSuccess
         assertEquals("/home/termux", success.currentPath)
         assertEquals(listOf("Alpha", "alpha", "beta", "zeta"), success.subdirectories)
 
@@ -56,7 +58,7 @@ class WorkspaceBrowserTest {
             exitStatus = 0
         )
         assertEquals(
-            DirectoryListingResult.Success("/home/termux/empty", emptyList()),
+            DirectoryListingSuccess("/home/termux/empty", emptyList()),
             emptyResult
         )
     }
@@ -64,19 +66,19 @@ class WorkspaceBrowserTest {
     @Test
     fun parseDirectoryListingOutputMapsErrorsAndMissingMarker() {
         assertEquals(
-            DirectoryListingResult.Error("No se pudo abrir el directorio."),
+            DirectoryListingError("No se pudo abrir el directorio."),
             WorkspaceBrowser.parseDirectoryListingOutput("", exitStatus = 1)
         )
         assertEquals(
-            DirectoryListingResult.Error("Sin permiso de lectura en este directorio."),
+            DirectoryListingError("Sin permiso de lectura en este directorio."),
             WorkspaceBrowser.parseDirectoryListingOutput("", exitStatus = 2)
         )
         assertEquals(
-            DirectoryListingResult.Error("Error al listar directorios (código 127)."),
+            DirectoryListingError("Error al listar directorios (código 127)."),
             WorkspaceBrowser.parseDirectoryListingOutput("", exitStatus = 127)
         )
         assertEquals(
-            DirectoryListingResult.Error("Respuesta inesperada al listar directorios."),
+            DirectoryListingError("Respuesta inesperada al listar directorios."),
             WorkspaceBrowser.parseDirectoryListingOutput("random output", exitStatus = 0)
         )
     }
@@ -91,7 +93,7 @@ class WorkspaceBrowserTest {
         val emptyDir = File(tempFolder, "empty").apply { mkdirs() }
         val emptyResult = runListingScript(emptyDir.absolutePath, homePath = emptyDir.absolutePath)
         assertEquals(
-            DirectoryListingResult.Success(emptyDir.canonicalPath, emptyList()),
+            DirectoryListingSuccess(emptyDir.canonicalPath, emptyList()),
             emptyResult
         )
 
@@ -111,8 +113,8 @@ class WorkspaceBrowserTest {
         )
 
         val listed = runListingScript(rootDir.absolutePath, homePath = rootDir.absolutePath)
-        assertTrue(listed is DirectoryListingResult.Success, "Expected Success but got $listed")
-        val success = listed as DirectoryListingResult.Success
+        assertTrue(listed is DirectoryListingSuccess, "Expected Success but got $listed")
+        val success = listed as DirectoryListingSuccess
         assertEquals(rootDir.canonicalPath, success.currentPath)
         assertEquals(
             listOf("-dash", "..double-dot", ".git", "alpha", "Bob's App", "linked-dir", "My Project"),
@@ -120,18 +122,18 @@ class WorkspaceBrowserTest {
         )
 
         val homeResult = runListingScript("", homePath = rootDir.absolutePath)
-        assertTrue(homeResult is DirectoryListingResult.Success)
-        assertEquals(rootDir.canonicalPath, (homeResult as DirectoryListingResult.Success).currentPath)
+        assertTrue(homeResult is DirectoryListingSuccess)
+        assertEquals(rootDir.canonicalPath, (homeResult as DirectoryListingSuccess).currentPath)
 
         val tildeResult = runListingScript("~", homePath = rootDir.absolutePath)
-        assertTrue(tildeResult is DirectoryListingResult.Success)
-        assertEquals(rootDir.canonicalPath, (tildeResult as DirectoryListingResult.Success).currentPath)
+        assertTrue(tildeResult is DirectoryListingSuccess)
+        assertEquals(rootDir.canonicalPath, (tildeResult as DirectoryListingSuccess).currentPath)
 
         val missingResult = runListingScript(
             File(rootDir, "does-not-exist").absolutePath,
             homePath = rootDir.absolutePath
         )
-        assertTrue(missingResult is DirectoryListingResult.Error)
+        assertTrue(missingResult is DirectoryListingError)
     }
 
     private fun runListingScript(requestedPath: String, homePath: String): DirectoryListingResult {
