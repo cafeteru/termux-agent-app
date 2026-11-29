@@ -16,8 +16,6 @@ object SshSessionManager {
     private var initialAutoConnectConsumed = false
 
     val connectionState: StateFlow<ConnectionState> = activeSession.connectionState
-    val ptyOutput: StateFlow<String> = activeSession.ptyOutput
-    val currentCommandLine: StateFlow<String> = activeSession.currentCommandLine
     val activeAdapter: StateFlow<AgentAdapter> = activeSession.activeAdapter
     val adapterEvent: StateFlow<AdapterEvent?> = activeSession.adapterEvent
     val agentState: StateFlow<AgentState> = activeSession.agentState
@@ -42,20 +40,6 @@ object SshSessionManager {
      */
     internal fun formatCommandPayload(command: String): ByteArray =
         (command + "\r").toByteArray(Charsets.UTF_8)
-
-    /**
-     * Applies sticky CTRL and ALT modifiers to a character or terminal escape sequence.
-     */
-    fun applyModifiers(input: String, ctrl: Boolean, alt: Boolean): String {
-        if (input.isEmpty()) return ""
-        val withCtrl = if (ctrl) {
-            val ctrlChar = ((input[0].uppercaseChar().code) and 0x1F).toChar()
-            ctrlChar + input.substring(1)
-        } else {
-            input
-        }
-        return if (alt) "\u001B$withCtrl" else withCtrl
-    }
 
     fun setActiveAdapter(adapter: AgentAdapter) = activeSession.setActiveAdapter(adapter)
 
@@ -116,6 +100,9 @@ object SshSessionManager {
     internal fun emitAdapterEventForTesting(event: AdapterEvent) =
         activeSession.emitAdapterEventForTesting(event)
 
+    internal fun currentScreenTextForTesting(): String =
+        activeSession.currentScreenTextForTesting()
+
     fun sendPrompt(text: String, workspacePath: String = ""): Boolean =
         activeSession.sendPrompt(text, workspacePath)
 
@@ -141,18 +128,6 @@ object SshSessionManager {
     ): ConnectionState = activeSession.connect(isTermuxInstalled, config, timeoutMs)
 
     fun sendCommand(command: String): Boolean = activeSession.sendCommand(command)
-
-    fun sendCommandAsync(command: String) = activeSession.sendCommandAsync(command)
-
-    fun sendRaw(raw: String): Boolean = activeSession.sendRaw(raw)
-
-    fun sendRawAsync(raw: String) = activeSession.sendRawAsync(raw)
-
-    fun resizePty(cols: Int, rows: Int, pixelWidth: Int = cols * 8, pixelHeight: Int = rows * 16) =
-        activeSession.resizePty(cols, rows, pixelWidth, pixelHeight)
-
-    fun resizePtyAsync(cols: Int, rows: Int, pixelWidth: Int = cols * 8, pixelHeight: Int = rows * 16) =
-        activeSession.resizePtyAsync(cols, rows, pixelWidth, pixelHeight)
 
     fun disconnect() = activeSession.disconnect(updateState = true)
 }

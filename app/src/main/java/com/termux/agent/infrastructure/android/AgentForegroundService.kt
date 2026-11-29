@@ -72,13 +72,6 @@ class AgentForegroundService : Service() {
                 }
                 return START_NOT_STICKY
             }
-            ACTION_SEND_COMMAND -> {
-                val command = intent.getStringExtra(EXTRA_COMMAND) ?: return START_NOT_STICKY
-                executor.execute {
-                    SshSessionManager.sendCommand(command)
-                }
-                return START_NOT_STICKY
-            }
         }
 
 
@@ -333,10 +326,8 @@ class AgentForegroundService : Service() {
         private const val REQUEST_CODE_OPEN_COMPLETED = 103
 
         const val ACTION_CONNECT = "com.termux.agent.action.CONNECT"
-        const val ACTION_SEND_COMMAND = "com.termux.agent.action.SEND_COMMAND"
         const val ACTION_DISCONNECT = "com.termux.agent.action.DISCONNECT"
         const val ACTION_RESOLVE_PERMISSION = "com.termux.agent.action.RESOLVE_PERMISSION"
-        const val EXTRA_COMMAND = "extra_command"
         const val EXTRA_ALLOW = "extra_allow"
         const val EXTRA_OPTION_INDEX = "extra_option_index"
 
@@ -348,26 +339,6 @@ class AgentForegroundService : Service() {
                 action = ACTION_CONNECT
             }
             ContextCompat.startForegroundService(context, intent)
-        }
-
-        /**
-         * Dispatches a shell command line to the active PTY session without blocking the UI thread.
-         */
-        @Suppress("UNUSED_PARAMETER")
-        fun sendCommand(context: Context, command: String) {
-            SshSessionManager.sendCommandAsync(command)
-        }
-
-        /**
-         * Dispatches raw terminal bytes (ESC, TAB, CTRL, ALT, arrows) without blocking the UI thread.
-         */
-        @Suppress("UNUSED_PARAMETER")
-        fun sendRaw(context: Context, raw: String) {
-            SshSessionManager.sendRawAsync(raw)
-        }
-
-        fun resizeTerminal(cols: Int, rows: Int, pixelWidth: Int, pixelHeight: Int) {
-            SshSessionManager.resizePtyAsync(cols, rows, pixelWidth, pixelHeight)
         }
 
         /**

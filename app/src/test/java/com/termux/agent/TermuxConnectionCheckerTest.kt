@@ -1,10 +1,6 @@
 package com.termux.agent
 
-import com.termux.agent.infrastructure.terminal.AnsiTextParser
 import com.termux.agent.infrastructure.ssh.*
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -189,49 +185,12 @@ class TermuxConnectionCheckerTest {
         SshSessionManager.disconnect()
 
         assertEquals(ConnectionState.Disconnected, SshSessionManager.connectionState.value)
-        assertEquals("", SshSessionManager.ptyOutput.value)
-    }
-
-    @Test
-    fun ansiTextParserRendersColorsAndStripsControlSequences() {
-        val parsed = AnsiTextParser.parse("\u001B[?2004h\u001B[1;32muser@termux\u001B[0m:~$ ")
-
-        assertEquals("user@termux:~$ ", parsed.text)
-        assertEquals(1, parsed.spanStyles.size)
-        val span = parsed.spanStyles.first()
-        assertEquals(0, span.start)
-        assertEquals("user@termux".length, span.end)
-        assertEquals(Color(0xFF4E9A06), span.item.color)
-        assertEquals(FontWeight.Bold, span.item.fontWeight)
+        assertEquals("", SshSessionManager.currentScreenTextForTesting())
     }
 
     @Test
     fun formatCommandPayloadAppendsCarriageReturnForEmptyAndNonEmptyCommands() {
         assertEquals("\r", String(SshSessionManager.formatCommandPayload(""), Charsets.UTF_8))
         assertEquals("ls\r", String(SshSessionManager.formatCommandPayload("ls"), Charsets.UTF_8))
-    }
-
-    @Test
-    fun applyModifiersTransformsCtrlAndAltCorrectly() {
-        assertEquals("\u0003", SshSessionManager.applyModifiers("c", ctrl = true, alt = false))
-        assertEquals("\u0004", SshSessionManager.applyModifiers("d", ctrl = true, alt = false))
-        assertEquals("\u001Bf", SshSessionManager.applyModifiers("f", ctrl = false, alt = true))
-        assertEquals("\u001B\u0003", SshSessionManager.applyModifiers("c", ctrl = true, alt = true))
-    }
-
-    @Test
-    fun ansiTextParserSupports256ColorTrueColorUnderlineBackgroundAndStripsOsc() {
-        val parsed = AnsiTextParser.parse(
-            "\u001B]0;title\u0007\u001B[4;38;5;196;48;2;10;20;30mERR\u001B[24;39;49m ok"
-        )
-
-        assertEquals("ERR ok", parsed.text)
-        assertEquals(1, parsed.spanStyles.size)
-        val span = parsed.spanStyles.first()
-        assertEquals(0, span.start)
-        assertEquals("ERR".length, span.end)
-        assertEquals(Color(255, 0, 0), span.item.color)
-        assertEquals(Color(10, 20, 30), span.item.background)
-        assertEquals(TextDecoration.Underline, span.item.textDecoration)
     }
 }

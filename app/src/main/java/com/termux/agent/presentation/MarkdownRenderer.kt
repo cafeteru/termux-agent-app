@@ -1,7 +1,5 @@
 package com.termux.agent.presentation
 
-import com.termux.agent.infrastructure.terminal.AnsiTextParser
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement

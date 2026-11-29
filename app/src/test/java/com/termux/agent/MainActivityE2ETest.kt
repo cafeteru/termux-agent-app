@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -71,7 +70,7 @@ class MainActivityE2ETest {
     }
 
     @Test
-    fun fullDrawerTerminalCommandAndDisconnectFlow() {
+    fun fullDrawerConfigConnectAndDisconnectFlow() {
         FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
             ActivityScenario.launch(MainActivity::class.java).use {
                 drainStartedServices()
@@ -100,32 +99,12 @@ class MainActivityE2ETest {
                 )
                 assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
 
-                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
-
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    composeRule.onAllNodesWithText("termux@local:~$ ", substring = true)
-                        .fetchSemanticsNodes()
-                        .isNotEmpty()
-                }
+                composeRule.waitForIdle()
+                composeRule.onNodeWithTag("chat_input_field").assertIsDisplayed()
+                composeRule.onNodeWithTag("terminal_panel_toggle").assertDoesNotExist()
+                composeRule.onNodeWithTag("interactive_terminal_input").assertDoesNotExist()
+                composeRule.onNodeWithTag("terminal_canvas").assertDoesNotExist()
                 composeRule.onNodeWithText("Termux conectado", substring = true).assertDoesNotExist()
-
-                composeRule.onNodeWithTag("interactive_terminal_input").performTextInput("whoami\r")
-
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    composeRule.onAllNodesWithText("ACK:whoami", substring = true)
-                        .fetchSemanticsNodes()
-                        .isNotEmpty()
-                }
-
-                // Empty submission should send "\r" to the PTY and receive ACK:.
-                composeRule.onNodeWithTag("interactive_terminal_input").performTextInput("\r")
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    composeRule.onAllNodesWithText("ACK:\n", substring = true)
-                        .fetchSemanticsNodes()
-                        .isNotEmpty()
-                }
-                assertTrue(server.receivedCommands.contains("whoami"))
-                assertTrue(server.receivedCommands.contains(""))
 
                 drainStartedServices()
                 composeRule.onNodeWithContentDescription("Desconectar SSH").performClick()
@@ -143,138 +122,6 @@ class MainActivityE2ETest {
     }
 
     @Test
-    fun extraKeysAndTerminalTapFocusCommandAndDeliverRawSequences() {
-        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
-            ActivityScenario.launch(MainActivity::class.java).use {
-                drainStartedServices()
-
-                val connectState = connectTestServer(server.port)
-                assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
-
-                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
-
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    composeRule.onAllNodesWithText("termux@local:~$ ", substring = true)
-                        .fetchSemanticsNodes()
-                        .isNotEmpty()
-                }
-
-                composeRule.onNodeWithText("termux@local:~$ ", substring = true).performClick()
-                composeRule.onNodeWithTag("interactive_terminal_input").assertIsFocused()
-
-                composeRule.onNodeWithText("ESC").performClick()
-                composeRule.onNodeWithText("TAB").performClick()
-                composeRule.onNodeWithContentDescription("Flecha izquierda").performClick()
-                composeRule.onNodeWithContentDescription("Flecha abajo").performClick()
-                composeRule.onNodeWithContentDescription("Flecha arriba").performClick()
-                composeRule.onNodeWithContentDescription("Flecha derecha").performClick()
-
-                composeRule.onNodeWithText("CTRL").performClick()
-                composeRule.onNodeWithTag("interactive_terminal_input").performTextInput("c")
-
-                composeRule.onNodeWithText("ALT").performClick()
-                composeRule.onNodeWithTag("interactive_terminal_input").performTextInput("f")
-
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    server.receivedRawString()
-                        .contains("\u001B\t\u001B[D\u001B[B\u001B[A\u001B[C\u0003\u001Bf")
-                }
-            }
-        }
-    }
-
-    @Test
-    fun interactiveTerminalModeStreamsKeystrokesDirectlyToPty() {
-        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
-            ActivityScenario.launch(MainActivity::class.java).use {
-                drainStartedServices()
-
-                val connectState = connectTestServer(server.port)
-                assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
-
-                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
-
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    composeRule.onAllNodesWithText("termux@local:~$ ", substring = true)
-                        .fetchSemanticsNodes()
-                        .isNotEmpty()
-                }
-
-                composeRule.onNodeWithTag("interactive_terminal_input").performTextInput("ls")
-                composeRule.onNodeWithText("TAB").performClick()
-                composeRule.onNodeWithContentDescription("Flecha arriba").performClick()
-                composeRule.onNodeWithContentDescription("Flecha abajo").performClick()
-
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    server.receivedRawString().contains("ls\t\u001B[A\u001B[B")
-                }
-
-            }
-        }
-    }
-
-    @Test
-    fun terminalCommandUpdateSyncsToInputField() {
-        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
-            ActivityScenario.launch(MainActivity::class.java).use {
-                drainStartedServices()
-
-                val connectState = connectTestServer(server.port)
-                assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
-
-                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
-
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    composeRule.onAllNodesWithText("termux@local:~$ ", substring = true)
-                        .fetchSemanticsNodes()
-                        .isNotEmpty()
-                }
-
-                // Simulate terminal tab completion or history updating the active line
-                server.sendOutput("\rtermux@local:~$ cd Download/\u001B[K")
-
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    composeRule.onAllNodesWithText("cd Download/")
-                        .fetchSemanticsNodes()
-                        .isNotEmpty()
-                }
-            }
-        }
-    }
-
-    @Test
-    fun directModeModifiersAndEnterSubmission() {
-        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
-            ActivityScenario.launch(MainActivity::class.java).use {
-                drainStartedServices()
-
-                val connectState = connectTestServer(server.port)
-                assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
-
-                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
-
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    composeRule.onAllNodesWithText("termux@local:~$ ", substring = true)
-                        .fetchSemanticsNodes()
-                        .isNotEmpty()
-                }
-
-                composeRule.onNodeWithText("CTRL").performClick()
-                composeRule.onNodeWithTag("interactive_terminal_input").performTextInput("c")
-
-                composeRule.onNodeWithText("ALT").performClick()
-                composeRule.onNodeWithTag("interactive_terminal_input").performTextInput("b")
-
-                composeRule.onNodeWithTag("interactive_terminal_input").performTextInput("\n")
-
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    server.receivedRawString().contains("\u0003\u001Bb\r")
-                }
-            }
-        }
-    }
-
-    @Test
     fun chatTabAgentSelectionAndPromptSubmission() {
         FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
             ActivityScenario.launch(MainActivity::class.java).use {
@@ -283,9 +130,10 @@ class MainActivityE2ETest {
                 val connectState = connectTestServer(server.port)
                 assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
 
-                // By default connected lands on unified Chat + collapsed Terminal panel (no tabs)
+                // Connected screen shows Chat directly without terminal UI
                 composeRule.onNodeWithText("Chat").assertDoesNotExist()
-                composeRule.onNodeWithTag("terminal_panel_toggle").assertIsDisplayed()
+                composeRule.onNodeWithTag("terminal_panel_toggle").assertDoesNotExist()
+                composeRule.onNodeWithTag("chat_input_field").assertIsDisplayed()
 
                 // Agent selector chips were moved from ChatScreen into the navigation drawer
                 composeRule.onNodeWithText("Antigravity (agy)").assertDoesNotExist()
@@ -308,15 +156,6 @@ class MainActivityE2ETest {
                     .assertIsDisplayed()
                     .assertTextEquals("Termux Agent")
 
-                // Draft text survives expanding and collapsing the Terminal panel
-                composeRule.onNodeWithTag("chat_input_field").performTextInput("Draft message")
-                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
-                composeRule.onNodeWithTag("interactive_terminal_input").assertIsDisplayed()
-                composeRule.onNodeWithTag("chat_input_field").assertDoesNotExist()
-                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
-                composeRule.onNodeWithTag("chat_input_field").assertTextContains("Draft message")
-                composeRule.onNodeWithTag("chat_input_field").performTextClearance()
-
                 // Submit prompt in Chat input field
                 composeRule.onNodeWithTag("chat_input_field").performTextInput("Hello agent")
                 composeRule.onNodeWithTag("chat_send_button").performClick()
@@ -327,52 +166,6 @@ class MainActivityE2ETest {
                 }
                 composeRule.onNodeWithText("Hello agent").assertIsDisplayed()
                 assertTrue(SshSessionManager.chatMessages.value.any { it.content == "Hello agent" })
-            }
-        }
-    }
-
-    @Test
-    fun unifiedScreenKeepsTerminalMountedAndShowsChatAlongsideTerminal() {
-        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
-            ActivityScenario.launch(MainActivity::class.java).use {
-                drainStartedServices()
-
-                val connectState = connectTestServer(server.port)
-                assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
-
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    SshSessionManager.ptyOutput.value.contains(":~$ ")
-                }
-                composeRule.onNodeWithTag("chat_input_field").assertIsDisplayed()
-                composeRule.onNodeWithTag("terminal_panel_toggle").assertIsDisplayed()
-                composeRule.onNodeWithTag("interactive_terminal_input").assertDoesNotExist()
-
-                composeRule.onNodeWithTag("chat_input_field").performTextInput("Hola panel")
-                composeRule.onNodeWithTag("chat_send_button").performClick()
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    Shadows.shadowOf(Looper.getMainLooper()).idle()
-                    SshSessionManager.chatMessages.value.any { it.content == "Hola panel" }
-                }
-                composeRule.waitForIdle()
-
-                // Expand Terminal panel: Chat history and live Terminal remain visible together
-                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
-                composeRule.onNodeWithText("Hola panel").assertIsDisplayed()
-                composeRule.onNodeWithText("termux@local:~$ ", substring = true).assertIsDisplayed()
-                composeRule.onNodeWithTag("interactive_terminal_input").assertIsDisplayed()
-                composeRule.onNodeWithText("CTRL").assertIsDisplayed()
-                composeRule.onNodeWithText("ESC").assertIsDisplayed()
-
-                // Arm CTRL, collapse, re-expand, and type 'c' -> sticky modifier survives collapse
-                composeRule.onNodeWithText("CTRL").performClick()
-                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
-                composeRule.onNodeWithTag("interactive_terminal_input").assertDoesNotExist()
-                composeRule.onNodeWithTag("terminal_panel_toggle").performClick()
-                composeRule.onNodeWithTag("interactive_terminal_input").performTextInput("c")
-
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    server.receivedRawString().contains("\u0003")
-                }
             }
         }
     }

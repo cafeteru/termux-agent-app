@@ -1,7 +1,7 @@
 # termux-agent-app
 
 Native Android client for running CLI AI agents inside Termux from a touch-friendly
-**Chat + Terminal** interface. The app supports **Google Antigravity CLI (`agy`)**
+**Chat** interface. The app supports **Google Antigravity CLI (`agy`)**
 and **GitHub Copilot CLI (`copilot`)**.
 
 The APK connects to Termux through its standard OpenSSH server. It does not patch
@@ -20,11 +20,7 @@ layer does not branch on agent IDs.
 - Password and generated SSH public-key authentication.
 - Agent selector for `agy` and `copilot`.
 - Workspace browser that launches the selected agent in a project directory.
-- Native Chat view with Markdown, tool-call details, and permission cards,
-  paired with an always-mounted collapsible Terminal panel for direct commands
-  and raw keys such as `Ctrl`, `Alt`, `Tab`, arrows, and `Esc`.
-- Dynamic PTY dimensions from the rendered terminal size and the Android IME,
-  plus Termux-style sticky `Ctrl`/`Alt`, extra keys, and direct terminal focus.
+- Native Chat view with Markdown, tool-call details, and permission cards.
 - Compact navigation drawer with segmented agent selection, workspace/session
   history, route to SSH configuration, and a pinned configuration action.
 - Modern GitHub/Termux dark theme with persistent light/dark selection.
@@ -90,7 +86,7 @@ flowchart LR
         BUFFER["In-memory 2D terminal buffer"]
         ADAPTERS["AgyAdapter / CopilotAdapter"]
         SESSIONS["Session browser and transcript parsers"]
-        UI["Jetpack Compose Chat + Terminal"]
+        UI["Jetpack Compose Chat"]
         NOTIFY["Android notifications"]
 
         SERVICE <--> PTY
@@ -153,15 +149,12 @@ Adapter-specific launch and resume behavior:
 | `CopilotAdapter` | `copilot` | `copilot --resume=<id>` | `~/.copilot/session-state/.../events.jsonl` or `~/.copilot/session-store.db` |
 
 Session listing, transcript reads, and workspace browsing use short-lived SSH
-`exec` channels. The interactive agent itself uses one persistent PTY shell.
+`exec` channels. The interactive agent itself uses one persistent headless PTY
+shell.
 
-The Compose collapsible Terminal panel stays mounted alongside Chat and
-calculates PTY columns and rows from the monospaced character size and the
-rendered terminal surface, including the visible IME area. JSch receives `setPtySize` updates when the layout or keyboard changes.
-The ANSI parser filters unsupported OSC/CSI sequences and keeps terminal text
-strictly monospaced. The SSH configuration and navigation drawer are split into
-focused Compose components, with `MainActivity` limited to edge-to-edge setup
-and the application root.
+The SSH configuration and navigation drawer are split into focused Compose
+components, with `MainActivity` limited to edge-to-edge setup and the
+application root.
 
 ## Project Layout
 
@@ -174,14 +167,13 @@ app/src/main/java/com/termux/agent/
 ├── infrastructure/
 │   ├── agent/                Agy/Copilot strategies and transcript parsers
 │   ├── ssh/                  SSH PTY, sessions, and workspace discovery
-│   ├── terminal/             ANSI-aware terminal rendering
+│   ├── terminal/             Headless 2D VT100 screen buffer
 │   └── android/              Foreground service and notifications
 └── presentation/
     ├── ui/navigation/        AppDestination and Compose NavHost routes
     ├── ui/theme/             GitHub/Termux dark and light color schemes
     ├── ui/screens/main/     Main shell, drawer, tabs, and SSH screen state
     ├── ChatScreen.kt         Chat UI and quick prompts
-    ├── TerminalScreen.kt     PTY canvas, IME input, and extra keys
     ├── SshConfigScreen.kt    SSH authentication and connection actions
     ├── DrawerOptionCard.kt   Reusable compact drawer card
     └── AgentIcons.kt         Shared Antigravity/Copilot icons
@@ -236,15 +228,14 @@ Termux toolchain and on-device APK workflow.
 
 The test suite covers:
 
-- ANSI terminal buffering and screen updates.
+- Headless 2D PTY screen buffering and screen updates.
 - Adapter permission and completion detection.
 - `agy` and `copilot` transcript parsing.
 - Session discovery and workspace grouping.
 - SSH integration with a local test server.
 - Jetpack Compose UI and notification behavior with Robolectric.
-- End-to-end connection, Chat, and Terminal workflows.
-- Navigation drawer, SSH configuration, segmented agent selection, terminal
-  extra keys, sticky modifiers, and unsupported ANSI sequence cleanup.
+- End-to-end connection and Chat workflows.
+- Navigation drawer, SSH configuration, and segmented agent selection.
 
 Run the fast unit tests with:
 
