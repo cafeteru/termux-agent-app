@@ -12,30 +12,17 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
 
-sealed interface ConnectionState {
-    data object Checking : ConnectionState
-    data class Connected(val host: String, val port: Int, val serverBanner: String) : ConnectionState
-    data class Error(val reason: String) : ConnectionState
-    data object Disconnected : ConnectionState
-}
-
 object TermuxConnectionChecker {
     private const val CLIENT_SSH_BANNER = "SSH-2.0-TermuxAgent_0.0.1\r\n"
 
     /**
      * Checks whether the Termux package is installed and visible to this app.
      */
-    @Suppress("DEPRECATION")
     fun isTermuxInstalled(
         packageManager: PackageManager,
         packageName: String = AppConfig.TERMUX_PACKAGE_NAME
     ): Boolean {
-        return try {
-            packageManager.getPackageInfo(packageName, 0)
-            true
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
-        }
+        return packageManager.getLaunchIntentForPackage(packageName) != null
     }
 
     /**
@@ -48,12 +35,12 @@ object TermuxConnectionChecker {
         timeoutMs: Int = AppConfig.DEFAULT_CONNECT_TIMEOUT_MS
     ): ConnectionState {
         if (!isTermuxInstalled()) {
-            return ConnectionState.Error(
+            return ConnectionError(
                 "Termux (${AppConfig.TERMUX_PACKAGE_NAME}) no está instalado."
             )
         }
         if (host != AppConfig.DEFAULT_SSH_HOST) {
-            return ConnectionState.Error(
+            return ConnectionError(
                 "Conexión SSH limitada a loopback ($host no permitido)."
             )
         }
@@ -69,23 +56,23 @@ object TermuxConnectionChecker {
                         output.write(CLIENT_SSH_BANNER.toByteArray(Charsets.US_ASCII))
                         output.flush()
                     }
-                    ConnectionState.Connected(host, port, line.trim())
+                    ConnectionConnected(host, port, line.trim())
                 } else {
-                    ConnectionState.Error(
+                    ConnectionError(
                         "Respuesta inesperada en $host:$port (no es un servidor SSH): ${line ?: "sin datos"}"
                     )
                 }
             }
         } catch (e: ConnectException) {
-            ConnectionState.Error(
+            ConnectionError(
                 "Conexión rechazada en $host:$port (${e.message ?: "ConnectException"}). Asegúrate de ejecutar 'sshd' en Termux."
             )
         } catch (e: SocketTimeoutException) {
-            ConnectionState.Error(
+            ConnectionError(
                 "Tiempo de espera agotado al conectar a $host:$port (${e.message ?: "Timeout"})."
             )
         } catch (e: Exception) {
-            ConnectionState.Error(
+            ConnectionError(
                 "Error al conectar a $host:$port (${e.javaClass.simpleName}): ${e.message ?: "Error desconocido"}"
             )
         }
@@ -105,7 +92,7 @@ object TermuxConnectionChecker {
         return try {
             session = openConnectedSession(config, timeoutMs)
             val serverBanner = session.serverVersion ?: "SSH-2.0"
-            ConnectionState.Connected(config.host, config.port, serverBanner)
+            ConnectionConnected(config.host, config.port, serverBanner)
         } catch (e: Exception) {
             mapSshError(e, config)
         } finally {
@@ -119,24 +106,24 @@ object TermuxConnectionChecker {
     internal fun validateConfig(
         isTermuxInstalled: () -> Boolean,
         config: SshConfig
-    ): ConnectionState.Error? {
+    ): ConnectionError? {
         if (!isTermuxInstalled()) {
-            return ConnectionState.Error(
+            return ConnectionError(
                 "Termux (${AppConfig.TERMUX_PACKAGE_NAME}) no está instalado."
             )
         }
         if (config.port !in 1..65535) {
-            return ConnectionState.Error(
+            return ConnectionError(
                 "Puerto SSH inválido (${config.port}). Usa un valor entre 1 y 65535."
             )
         }
         if (config.authMethod == AuthMethod.PASSWORD && config.password.isBlank()) {
-            return ConnectionState.Error(
+            return ConnectionError(
                 "Introduce la contraseña de Termux (configurada con 'passwd') o cambia a Clave SSH."
             )
         }
         if (config.authMethod == AuthMethod.PUBLIC_KEY && config.privateKeyPem.isBlank()) {
-            return ConnectionState.Error(
+            return ConnectionError(
                 "No hay clave SSH configurada. Pulsa 'Regenerar clave'."
             )
         }
@@ -176,21 +163,21 @@ object TermuxConnectionChecker {
         }
     }
 
-    internal fun mapSshError(e: Exception, config: SshConfig): ConnectionState.Error {
+    internal fun mapSshError(e: Exception, config: SshConfig): ConnectionError {
         val causes = generateSequence<Throwable>(e) { it.cause }.toList()
         val messages = causes.mapNotNull { it.message }.joinToString(" | ")
 
         return when {
             causes.any { it is ConnectException } ||
                 messages.contains("Connection refused", ignoreCase = true) -> {
-                ConnectionState.Error(
+                ConnectionError(
                     "Conexión rechazada en ${config.host}:${config.port}. Asegúrate de ejecutar 'sshd' en Termux."
                 )
             }
             causes.any { it is SocketTimeoutException } ||
                 messages.contains("timeout", ignoreCase = true) ||
                 messages.contains("timed out", ignoreCase = true) -> {
-                ConnectionState.Error(
+                ConnectionError(
                     "Tiempo de espera agotado al conectar a ${config.host}:${config.port}."
                 )
             }
@@ -201,36 +188,14 @@ object TermuxConnectionChecker {
                 } else {
                     "Clave pública rechazada. Copia el comando de abajo y pégalo en Termux para autorizar la clave en ~/.ssh/authorized_keys."
                 }
-                ConnectionState.Error(hint)
+                ConnectionError(hint)
             }
             else -> {
-                ConnectionState.Error(
+                ConnectionError(
                     "Error SSH al conectar a ${config.host}:${config.port} (${e.javaClass.simpleName}): ${e.message ?: "Error desconocido"}"
                 )
             }
         }
     }
 
-    private class PasswordUserInfo(private val passwordValue: String) : UserInfo, UIKeyboardInteractive {
-        override fun getPassphrase(): String? = null
-        override fun getPassword(): String = passwordValue
-        override fun promptPassword(message: String?): Boolean = true
-        override fun promptPassphrase(message: String?): Boolean = false
-        override fun promptYesNo(message: String?): Boolean = true
-        override fun showMessage(message: String?) = Unit
-        override fun promptKeyboardInteractive(
-            destination: String?,
-            name: String?,
-            instruction: String?,
-            prompt: Array<out String>?,
-            echo: BooleanArray?
-        ): Array<String>? {
-            if (prompt.isNullOrEmpty()) return emptyArray()
-            return if (prompt.size == 1 && echo?.getOrNull(0) != true) {
-                arrayOf(passwordValue)
-            } else {
-                null
-            }
-        }
-    }
 }

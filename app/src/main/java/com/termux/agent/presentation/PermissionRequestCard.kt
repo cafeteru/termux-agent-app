@@ -1,5 +1,6 @@
 package com.termux.agent.presentation
 
+import com.termux.agent.domain.model.AdapterPermissionRequired
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,7 +39,7 @@ private val DENY_OPTION_REGEX = Regex("""(?i)^(?:no\b|cancel|deny|reject|denegar
 
 @Composable
 internal fun PermissionRequestCard(
-    event: AdapterEvent.PermissionRequired,
+    event: AdapterPermissionRequired,
     onSelectOption: (allow: Boolean, optionIndex: Int?) -> Unit,
     modifier: Modifier = Modifier
 ) {

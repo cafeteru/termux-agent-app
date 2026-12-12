@@ -1,5 +1,8 @@
 package com.termux.agent.infrastructure.agent
 
+import com.termux.agent.domain.model.AdapterStateChanged
+import com.termux.agent.domain.model.AdapterPermissionRequired
+import com.termux.agent.domain.model.AdapterTurnCompleted
 import com.termux.agent.infrastructure.ssh.AgentSessionBrowser
 import com.termux.agent.application.port.AgentAdapter
 import com.termux.agent.application.port.buildWorkspaceLaunchCommand
@@ -18,22 +21,6 @@ class AgyAdapter(
     override val listSessionsCommand: String = AgentSessionBrowser.LIST_AGY_SESSIONS_COMMAND
     override val listStateIdsCommand: String = AgentSessionBrowser.LIST_AGY_IDS_COMMAND
     override val readTranscriptCommand: String = AgyTranscriptParser.READ_TRANSCRIPT_BY_ID_COMMAND
-
-    private enum class PermissionInputMode { YES_NO, ARROW_MENU }
-
-    private data class ActivePermissionMenu(
-        val key: String,
-        val mode: PermissionInputMode,
-        val options: List<String>,
-        val selectedIndex: Int
-    )
-
-    private data class DetectedPermission(
-        val event: AdapterEvent.PermissionRequired,
-        val mode: PermissionInputMode,
-        val selectedIndex: Int,
-        val key: String
-    )
 
     private var _currentState: AgentState = AgentState.IDLE
     override val currentState: AgentState
@@ -180,7 +167,7 @@ class AgyAdapter(
         resolvedPermissionKey = null
         if (_currentState == AgentState.WAITING_PERMISSION) {
             _currentState = AgentState.WORKING
-            return AdapterEvent.StateChanged(AgentState.WORKING)
+            return AdapterStateChanged(AgentState.WORKING)
         }
 
         // 2. Check for turn completion when working
@@ -192,11 +179,11 @@ class AgyAdapter(
             if (hasPromptNearBottom && idleMs >= 500) {
                 _currentState = AgentState.COMPLETED
                 val summary = extractSummary(completionWindow, promptIndex)
-                return AdapterEvent.TurnCompleted(summary)
+                return AdapterTurnCompleted(summary)
             }
         } else if (_currentState == AgentState.COMPLETED && idleMs >= 2000) {
             _currentState = AgentState.IDLE
-            return AdapterEvent.StateChanged(AgentState.IDLE)
+            return AdapterStateChanged(AgentState.IDLE)
         }
 
         return null
@@ -302,7 +289,7 @@ class AgyAdapter(
 
         val permKey = "$tool:$command:${parsedOptions.joinToString("|")}"
         return DetectedPermission(
-            event = AdapterEvent.PermissionRequired(
+            event = AdapterPermissionRequired(
                 id = "agy-perm-${System.currentTimeMillis()}",
                 tool = tool,
                 command = command,
@@ -341,7 +328,7 @@ class AgyAdapter(
 
         val options = listOf("Allow", "Deny")
         return DetectedPermission(
-            event = AdapterEvent.PermissionRequired(
+            event = AdapterPermissionRequired(
                 id = "agy-perm-${System.currentTimeMillis()}",
                 tool = tool,
                 command = command,

@@ -1,5 +1,6 @@
 package com.termux.agent.presentation
 
+import com.termux.agent.domain.model.AdapterPermissionRequired
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.termux.agent.application.port.AgentAdapter
 import com.termux.agent.domain.model.AdapterEvent
+import com.termux.agent.domain.model.AdapterPromptReadyTimeout
 import com.termux.agent.domain.model.AgentState
 import com.termux.agent.domain.model.ChatMessage
 
@@ -101,7 +103,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val supportsSessions = activeAdapter.supportsSessions
     val hasPermissionCard = agentState == AgentState.WAITING_PERMISSION &&
-        adapterEvent is AdapterEvent.PermissionRequired
+        adapterEvent is AdapterPermissionRequired
 
     LaunchedEffect(messages.size, hasPermissionCard) {
         val totalItems = messages.size + if (hasPermissionCard) 1 else 0
@@ -147,7 +149,7 @@ fun ChatScreen(
                     contentPadding = PaddingValues(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (adapterEvent is AdapterEvent.PromptReadyTimeout) {
+                    if (adapterEvent is AdapterPromptReadyTimeout) {
                         item {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -169,7 +171,7 @@ fun ChatScreen(
                         ChatMessageItem(message = message)
                     }
 
-                    if (agentState == AgentState.WAITING_PERMISSION && adapterEvent is AdapterEvent.PermissionRequired) {
+                    if (agentState == AgentState.WAITING_PERMISSION && adapterEvent is AdapterPermissionRequired) {
                         item {
                             PermissionRequestCard(
                                 event = adapterEvent,

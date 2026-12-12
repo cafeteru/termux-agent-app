@@ -1,4 +1,4 @@
-package com.termux.agent.presentation
+package com.termux.agent.presentation.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.compose.rememberNavController
 import com.termux.agent.infrastructure.ssh.AppThemeMode
 import com.termux.agent.infrastructure.ssh.SshConfigStore
+import com.termux.agent.presentation.ui.navigation.AppNavGraph
 import com.termux.agent.presentation.ui.theme.TermuxTheme
 
 @Composable

@@ -1,7 +1,9 @@
 package com.termux.agent.presentation.ui.screens.main
 
+import com.termux.agent.infrastructure.ssh.ConnectionConnected
+import com.termux.agent.infrastructure.ssh.ConnectionError
+import com.termux.agent.infrastructure.ssh.ConnectionDisconnected
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.ComponentActivity
@@ -111,17 +113,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class MainScreen {
-    MAIN,
-    CONFIG
-}
-
 @Composable
 fun StatusScreen(
     themeMode: AppThemeMode = SshConfigStore.loadThemeMode(LocalContext.current),
     onThemeModeChange: (AppThemeMode) -> Unit = {},
     initialScreen: MainScreen = MainScreen.MAIN,
-    @SuppressLint("ModifierParameter") modifier: Modifier = Modifier
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val activity = context as? ComponentActivity
@@ -174,7 +171,7 @@ fun StatusScreen(
 
     LaunchedEffect(drawerState.isOpen, sessionState, activeAdapter.id) {
         if (drawerState.isOpen &&
-            sessionState is ConnectionState.Connected &&
+            sessionState is ConnectionConnected &&
             activeAdapter.supportsSessions
         ) {
             SshSessionManager.refreshAgentSessionsAsync()
@@ -228,7 +225,7 @@ fun StatusScreen(
                 DrawerOptionsMenu(
                     activeAgentId = activeAdapter.id,
                     currentScreen = currentScreen,
-                    isConnected = sessionState is ConnectionState.Connected,
+                    isConnected = sessionState is ConnectionConnected,
                     selectedWorkspacePath = selectedWorkspacePath,
                     agentSessions = agentSessions,
                     agentSessionsLoading = agentSessionsLoading,
@@ -411,7 +408,7 @@ fun StatusScreen(
                                 .weight(1f)
                                 .testTag("main_screen_title")
                         )
-                        if (sessionState !is ConnectionState.Disconnected) {
+                        if (sessionState !is ConnectionDisconnected) {
                             IconButton(
                                 onClick = { AgentForegroundService.disconnect(context) }
                             ) {
@@ -426,7 +423,7 @@ fun StatusScreen(
 
                     HorizontalDivider()
 
-                    if (sessionState is ConnectionState.Connected) {
+                    if (sessionState is ConnectionConnected) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             color = MaterialTheme.colorScheme.surface
@@ -593,7 +590,7 @@ fun StatusScreen(
                                 state = sessionState
                             )
 
-                            if (sessionState is ConnectionState.Error || sessionState is ConnectionState.Disconnected) {
+                            if (sessionState is ConnectionError || sessionState is ConnectionDisconnected) {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -604,7 +601,7 @@ fun StatusScreen(
                                         modifier = Modifier.fillMaxWidth(0.72f)
                                     ) {
                                         Icon(
-                                            imageVector = if (sessionState is ConnectionState.Disconnected) {
+                                            imageVector = if (sessionState is ConnectionDisconnected) {
                                                 Icons.Default.PlayArrow
                                             } else {
                                                 Icons.Default.Refresh
@@ -613,7 +610,7 @@ fun StatusScreen(
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text(if (sessionState is ConnectionState.Disconnected) "Conectar" else "Reintentar")
+                                        Text(if (sessionState is ConnectionDisconnected) "Conectar" else "Reintentar")
                                     }
                                     TextButton(
                                         onClick = { currentScreen = MainScreen.CONFIG }
@@ -635,7 +632,7 @@ fun StatusScreen(
         }
     }
 
-    if (showWorkspacePicker && sessionState is ConnectionState.Connected) {
+    if (showWorkspacePicker && sessionState is ConnectionConnected) {
         WorkspacePickerDialog(
             initialPath = selectedWorkspacePath,
             onListDirectories = { path ->

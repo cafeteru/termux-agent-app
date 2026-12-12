@@ -1,5 +1,7 @@
 package com.termux.agent.infrastructure.agent
 
+import com.termux.agent.domain.model.AdapterPermissionRequired
+import com.termux.agent.domain.model.AdapterTurnCompleted
 import com.termux.agent.domain.model.AdapterEvent
 import com.termux.agent.domain.model.AgentState
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -83,9 +85,9 @@ class CopilotAdapterTest {
 
         val event = adapter.onScreenUpdated(screenLines, idleMs = 100)
         assertNotNull(event)
-        assertTrue(event is AdapterEvent.PermissionRequired)
+        assertTrue(event is AdapterPermissionRequired)
 
-        val perm = event as AdapterEvent.PermissionRequired
+        val perm = event as AdapterPermissionRequired
         assertEquals("shell", perm.tool)
         assertEquals("ls -la", perm.command)
         assertEquals(AgentState.WAITING_PERMISSION, adapter.currentState)
@@ -108,9 +110,9 @@ class CopilotAdapterTest {
         )
 
         val event = adapter.onScreenUpdated(screenLines, idleMs = 100)
-        assertTrue(event is AdapterEvent.PermissionRequired)
+        assertTrue(event is AdapterPermissionRequired)
 
-        val perm = event as AdapterEvent.PermissionRequired
+        val perm = event as AdapterPermissionRequired
         assertEquals("workspace", perm.tool)
         assertTrue(perm.command.contains("trust", ignoreCase = true))
         assertEquals(3, perm.options.size)
@@ -130,8 +132,8 @@ class CopilotAdapterTest {
 
         val completed = adapter.onScreenUpdated(screenLines, idleMs = 600)
         assertNotNull(completed)
-        assertTrue(completed is AdapterEvent.TurnCompleted)
-        assertEquals("All tasks finished successfully.", (completed as AdapterEvent.TurnCompleted).summary)
+        assertTrue(completed is AdapterTurnCompleted)
+        assertEquals("All tasks finished successfully.", (completed as AdapterTurnCompleted).summary)
         assertEquals(AgentState.COMPLETED, adapter.currentState)
     }
 

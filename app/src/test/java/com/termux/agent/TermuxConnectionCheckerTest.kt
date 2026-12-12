@@ -1,5 +1,8 @@
 package com.termux.agent
 
+import com.termux.agent.infrastructure.ssh.ConnectionConnected
+import com.termux.agent.infrastructure.ssh.ConnectionError
+import com.termux.agent.infrastructure.ssh.ConnectionDisconnected
 import com.termux.agent.infrastructure.ssh.*
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -17,8 +20,8 @@ class TermuxConnectionCheckerTest {
             isTermuxInstalled = { false }
         )
 
-        assertTrue(state is ConnectionState.Error)
-        val reason = (state as ConnectionState.Error).reason
+        assertTrue(state is ConnectionError)
+        val reason = (state as ConnectionError).reason
         assertTrue(reason.contains("com.termux"))
     }
 
@@ -44,7 +47,7 @@ class TermuxConnectionCheckerTest {
             serverThread.join(2_000)
 
             assertEquals(
-                ConnectionState.Connected("127.0.0.1", server.localPort, "SSH-2.0-OpenSSH_9.9"),
+                ConnectionConnected("127.0.0.1", server.localPort, "SSH-2.0-OpenSSH_9.9"),
                 state
             )
         }
@@ -70,8 +73,8 @@ class TermuxConnectionCheckerTest {
             )
             serverThread.join(2_000)
 
-            assertTrue(state is ConnectionState.Error)
-            val reason = (state as ConnectionState.Error).reason
+            assertTrue(state is ConnectionError)
+            val reason = (state as ConnectionError).reason
             assertTrue(reason.contains("NOT_SSH"))
         }
     }
@@ -87,8 +90,8 @@ class TermuxConnectionCheckerTest {
             timeoutMs = 2_000
         )
 
-        assertTrue(state is ConnectionState.Error)
-        val reason = (state as ConnectionState.Error).reason
+        assertTrue(state is ConnectionError)
+        val reason = (state as ConnectionError).reason
         assertTrue(reason.contains("sshd"))
     }
 
@@ -121,8 +124,8 @@ class TermuxConnectionCheckerTest {
             )
         )
 
-        assertTrue(state is ConnectionState.Error)
-        val reason = (state as ConnectionState.Error).reason
+        assertTrue(state is ConnectionError)
+        val reason = (state as ConnectionError).reason
         assertTrue(reason.contains("contraseña"))
     }
 
@@ -136,8 +139,8 @@ class TermuxConnectionCheckerTest {
             )
         )
 
-        assertTrue(state is ConnectionState.Error)
-        val reason = (state as ConnectionState.Error).reason
+        assertTrue(state is ConnectionError)
+        val reason = (state as ConnectionError).reason
         assertTrue(reason.contains("clave"))
     }
 
@@ -148,9 +151,9 @@ class TermuxConnectionCheckerTest {
             config = SshConfig()
         )
 
-        assertTrue(result is ConnectionState.Error)
+        assertTrue(result is ConnectionError)
         assertEquals(result, SshSessionManager.connectionState.value)
-        assertTrue((result as ConnectionState.Error).reason.contains("com.termux"))
+        assertTrue((result as ConnectionError).reason.contains("com.termux"))
     }
 
     @Test
@@ -163,9 +166,9 @@ class TermuxConnectionCheckerTest {
             )
         )
 
-        assertTrue(result is ConnectionState.Error)
+        assertTrue(result is ConnectionError)
         assertEquals(result, SshSessionManager.connectionState.value)
-        assertTrue((result as ConnectionState.Error).reason.contains("contraseña"))
+        assertTrue((result as ConnectionError).reason.contains("contraseña"))
     }
 
     @Test
@@ -184,7 +187,7 @@ class TermuxConnectionCheckerTest {
 
         SshSessionManager.disconnect()
 
-        assertEquals(ConnectionState.Disconnected, SshSessionManager.connectionState.value)
+        assertEquals(ConnectionDisconnected, SshSessionManager.connectionState.value)
         assertEquals("", SshSessionManager.currentScreenTextForTesting())
     }
 

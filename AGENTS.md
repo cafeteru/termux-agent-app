@@ -6,6 +6,29 @@
 - Follow [docs/termux-development.md](docs/termux-development.md) for Termux-specific builds and on-device testing.
 - Inspect the code before editing. The repository must remain the source of truth when this document differs from implementation.
 
+## Kotlin Source Structure
+
+- Each Kotlin class-like top-level type must have its own file:
+  `class`, `data class`, `enum class`, `sealed class`, `sealed interface`, `interface`, or `object`.
+- Files containing only top-level functions or Compose composables may contain multiple
+  functions. Do not use such files to hide additional class-like type declarations.
+- A `companion object` used for constants or factory methods is allowed inside its owning
+  class; do not add separate private classes or data types inside a class body.
+- Nested type declarations are not allowed. Extract nested classes, data classes, enums,
+  sealed variants, and private helper classes into their own files.
+- The file name must match the top-level type name exactly, for example
+  `ConnectionConnected.kt` for `data class ConnectionConnected`.
+- The package declaration must match the source directory relative to
+  `app/src/main/java` or `app/src/test/java`. For example,
+  `app/src/main/java/com/termux/agent/ssh/` requires
+  `package com.termux.agent.ssh`.
+- Keep variants of a sealed hierarchy as independent top-level types. Do not place
+  variants inside the sealed type or in a third-party implementation file.
+- Do not hide Kotlin, Android, Gradle, or Compose warnings with broad suppressions.
+  Remove or replace deprecated APIs and unnecessary code instead.
+- Add or update focused tests when extracting or renaming types so imports, sealed
+  `when` branches, and public or internal references remain verified.
+
 ## Architecture Guardrails
 
 1. Treat `agy` and `copilot` as external black-box processes. Never patch their binaries, wrap their executables, or inject required configuration, hooks, or plugins into their installations.
@@ -65,6 +88,11 @@ The repository hooks in `.agents/hooks.json` enforce the pull-request and merge 
 ## Verification
 
 - Preserve existing behavior unless the task explicitly changes it.
+- Before finishing Kotlin changes, verify every source file has one top-level type
+  declaration, every file name matches that type, and every package matches its path.
+- Run `./gradlew testDebugUnitTest assembleDebug --no-daemon --warning-mode all --rerun-tasks`
+  for Kotlin changes. This command must finish with `BUILD SUCCESSFUL` and no Kotlin
+  deprecation or warning output.
 - Run the narrowest relevant tests before expanding to the full suite.
 - Keep unit tests platform-neutral. Tests for Termux shell commands must detect the required runtime capability and skip with a clear reason when unavailable; do not assert host-specific `sh`, Python, path, or symlink behavior.
 - For Android features or fixes, follow the Termux build and on-device verification steps in [docs/termux-development.md](docs/termux-development.md).

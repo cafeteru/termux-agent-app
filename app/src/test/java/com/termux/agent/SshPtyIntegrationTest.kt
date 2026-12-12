@@ -1,8 +1,16 @@
 package com.termux.agent
 
+import com.termux.agent.domain.model.AdapterPermissionRequired
+import com.termux.agent.domain.model.AdapterTurnCompleted
+import com.termux.agent.infrastructure.ssh.ConnectionConnected
+import com.termux.agent.infrastructure.ssh.ConnectionError
+import com.termux.agent.infrastructure.ssh.ConnectionDisconnected
+import com.termux.agent.infrastructure.ssh.DirectoryListingSuccess
+import com.termux.agent.infrastructure.ssh.DirectoryListingError
 import com.termux.agent.infrastructure.ssh.*
 import com.termux.agent.application.port.AgentAdapter
 import com.termux.agent.domain.model.AdapterEvent
+import com.termux.agent.domain.model.AdapterPromptReadyTimeout
 import com.termux.agent.domain.model.AgentState
 import java.io.OutputStream
 import org.junit.jupiter.api.AfterEach
@@ -33,7 +41,7 @@ class SshPtyIntegrationTest {
                 timeoutMs = 5_000
             )
 
-            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
+            assertTrue(state is ConnectionConnected, "Expected Connected but got $state")
 
             awaitCondition(timeoutMs = 5_000) {
                 SshSessionManager.currentScreenTextForTesting().contains(":~$ ")
@@ -55,7 +63,7 @@ class SshPtyIntegrationTest {
             assertTrue(server.receivedCommands.contains("pwd"))
 
             SshSessionManager.disconnect()
-            assertEquals(ConnectionState.Disconnected, SshSessionManager.connectionState.value)
+            assertEquals(ConnectionDisconnected, SshSessionManager.connectionState.value)
         }
     }
 
@@ -73,7 +81,7 @@ class SshPtyIntegrationTest {
                 ),
                 timeoutMs = 5_000
             )
-            assertTrue(state is ConnectionState.Connected)
+            assertTrue(state is ConnectionConnected)
 
             awaitCondition(timeoutMs = 5_000) {
                 SshSessionManager.currentScreenTextForTesting().contains(":~$ ")
@@ -102,7 +110,7 @@ class SshPtyIntegrationTest {
                 ),
                 timeoutMs = 5_000
             )
-            assertTrue(state is ConnectionState.Connected)
+            assertTrue(state is ConnectionConnected)
 
             var promptSent = false
             val neverReady = object : AgentAdapter {
@@ -136,7 +144,7 @@ class SshPtyIntegrationTest {
             assertTrue(!server.receivedRawString().contains("draft must remain"))
             assertEquals(AgentState.IDLE, SshSessionManager.agentState.value)
             assertTrue(
-                SshSessionManager.adapterEvent.value is AdapterEvent.PromptReadyTimeout,
+                SshSessionManager.adapterEvent.value is AdapterPromptReadyTimeout,
                 "Expected readiness timeout event but got ${SshSessionManager.adapterEvent.value}"
             )
         }
@@ -156,7 +164,7 @@ class SshPtyIntegrationTest {
                 ),
                 timeoutMs = 5_000
             )
-            assertTrue(state is ConnectionState.Connected)
+            assertTrue(state is ConnectionConnected)
             awaitCondition(timeoutMs = 5_000) {
                 SshSessionManager.currentScreenTextForTesting().contains(":~$ ")
             }
@@ -194,7 +202,7 @@ class SshPtyIntegrationTest {
                 timeoutMs = 5_000
             )
 
-            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
+            assertTrue(state is ConnectionConnected, "Expected Connected but got $state")
 
             awaitCondition(timeoutMs = 5_000) {
                 SshSessionManager.currentScreenTextForTesting().contains("termux@local")
@@ -204,7 +212,7 @@ class SshPtyIntegrationTest {
 
             awaitCondition(timeoutMs = 5_000) {
                 val current = SshSessionManager.connectionState.value
-                current is ConnectionState.Error &&
+                current is ConnectionError &&
                     current.reason.contains("Reconecta")
             }
             assertEquals(com.termux.agent.domain.model.AgentState.IDLE, SshSessionManager.agentState.value)
@@ -225,7 +233,7 @@ class SshPtyIntegrationTest {
                 ),
                 timeoutMs = 5_000
             )
-            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
+            assertTrue(state is ConnectionConnected, "Expected Connected but got $state")
 
             awaitCondition(timeoutMs = 5_000) {
                 SshSessionManager.currentScreenTextForTesting().contains(":~$ ")
@@ -242,8 +250,8 @@ class SshPtyIntegrationTest {
                 SshSessionManager.agentState.value == com.termux.agent.domain.model.AgentState.WAITING_PERMISSION
             }
             val event = SshSessionManager.adapterEvent.value
-            assertTrue(event is com.termux.agent.domain.model.AdapterEvent.PermissionRequired)
-            val perm = event as com.termux.agent.domain.model.AdapterEvent.PermissionRequired
+            assertTrue(event is com.termux.agent.domain.model.AdapterPermissionRequired)
+            val perm = event as com.termux.agent.domain.model.AdapterPermissionRequired
             assertEquals("run_command", perm.tool)
             assertEquals("git status", perm.command)
 
@@ -274,7 +282,7 @@ class SshPtyIntegrationTest {
                 ),
                 timeoutMs = 5_000
             )
-            assertTrue(state is ConnectionState.Connected)
+            assertTrue(state is ConnectionConnected)
 
             SshSessionManager.clearChat()
             assertEquals(0, SshSessionManager.chatMessages.value.size)
@@ -293,7 +301,7 @@ class SshPtyIntegrationTest {
             assertEquals("Explain coroutines", SshSessionManager.chatMessages.value[0].content)
 
             SshSessionManager.emitAdapterEventForTesting(
-                com.termux.agent.domain.model.AdapterEvent.TurnCompleted("Coroutines are lightweight threads.")
+                com.termux.agent.domain.model.AdapterTurnCompleted("Coroutines are lightweight threads.")
             )
             assertEquals(2, SshSessionManager.chatMessages.value.size)
             assertEquals("agent", SshSessionManager.chatMessages.value[1].sender)
@@ -333,7 +341,7 @@ class SshPtyIntegrationTest {
     @Test
     fun listDirectoriesAndLaunchAgentWithWorkspace() {
         val disconnected = SshSessionManager.listDirectories("")
-        assertTrue(disconnected is DirectoryListingResult.Error)
+        assertTrue(disconnected is DirectoryListingError)
 
         FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
             val state = SshSessionManager.connect(
@@ -347,11 +355,11 @@ class SshPtyIntegrationTest {
                 ),
                 timeoutMs = 5_000
             )
-            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
+            assertTrue(state is ConnectionConnected, "Expected Connected but got $state")
 
             val homeListing = SshSessionManager.listDirectories("")
             assertEquals(
-                DirectoryListingResult.Success(
+                DirectoryListingSuccess(
                     currentPath = "/home/termux",
                     subdirectories = listOf(".hidden-repo", "notes", "termux-agent-app")
                 ),
@@ -360,7 +368,7 @@ class SshPtyIntegrationTest {
 
             val projectListing = SshSessionManager.listDirectories("/home/termux/termux-agent-app")
             assertEquals(
-                DirectoryListingResult.Success(
+                DirectoryListingSuccess(
                     currentPath = "/home/termux/termux-agent-app",
                     subdirectories = listOf(".git", "app")
                 ),
@@ -368,7 +376,7 @@ class SshPtyIntegrationTest {
             )
 
             val missingListing = SshSessionManager.listDirectories("/does/not/exist")
-            assertTrue(missingListing is DirectoryListingResult.Error)
+            assertTrue(missingListing is DirectoryListingError)
 
             assertTrue(SshSessionManager.launchActiveAgent("/home/termux/termux-agent-app"))
             awaitCondition(timeoutMs = 5_000) {
@@ -391,7 +399,7 @@ class SshPtyIntegrationTest {
                 ),
                 timeoutMs = 5_000
             )
-            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
+            assertTrue(state is ConnectionConnected, "Expected Connected but got $state")
 
             awaitCondition(timeoutMs = 5_000) {
                 SshSessionManager.currentScreenTextForTesting().contains(":~$ ")
@@ -413,7 +421,7 @@ class SshPtyIntegrationTest {
             awaitCondition(timeoutMs = 5_000) {
                 SshSessionManager.agentState.value == com.termux.agent.domain.model.AgentState.WAITING_PERMISSION
             }
-            val perm = SshSessionManager.adapterEvent.value as? com.termux.agent.domain.model.AdapterEvent.PermissionRequired
+            val perm = SshSessionManager.adapterEvent.value as? com.termux.agent.domain.model.AdapterPermissionRequired
             assertTrue(perm != null)
             assertEquals("Command", perm!!.tool)
             assertEquals(4, perm.options.size)
@@ -468,7 +476,7 @@ class SshPtyIntegrationTest {
                 ),
                 timeoutMs = 5_000
             )
-            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
+            assertTrue(state is ConnectionConnected, "Expected Connected but got $state")
 
             awaitCondition(timeoutMs = 5_000) {
                 SshSessionManager.agentSessions.value.size == 2
@@ -570,7 +578,7 @@ class SshPtyIntegrationTest {
                 ),
                 timeoutMs = 5_000
             )
-            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
+            assertTrue(state is ConnectionConnected, "Expected Connected but got $state")
 
             SshSessionManager.setActiveAdapterById("copilot")
             awaitCondition(timeoutMs = 5_000) {
@@ -646,7 +654,7 @@ class SshPtyIntegrationTest {
                 ),
                 timeoutMs = 5_000
             )
-            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
+            assertTrue(state is ConnectionConnected, "Expected Connected but got $state")
 
             awaitCondition(timeoutMs = 5_000) {
                 SshSessionManager.currentScreenTextForTesting().contains(":~$ ")
@@ -667,7 +675,7 @@ class SshPtyIntegrationTest {
             awaitCondition(timeoutMs = 5_000) {
                 SshSessionManager.currentScreenTextForTesting().contains("ACK:pwd\n")
             }
-            assertTrue(SshSessionManager.connectionState.value is ConnectionState.Connected)
+            assertTrue(SshSessionManager.connectionState.value is ConnectionConnected)
         }
     }
 
@@ -685,7 +693,7 @@ class SshPtyIntegrationTest {
                 ),
                 timeoutMs = 5_000
             )
-            assertTrue(state is ConnectionState.Connected, "Expected Connected but got $state")
+            assertTrue(state is ConnectionConnected, "Expected Connected but got $state")
 
             SshSessionManager.setActiveAdapterById("copilot")
             assertTrue(SshSessionManager.sendPrompt("haz pull"))

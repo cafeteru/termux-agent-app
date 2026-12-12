@@ -1,5 +1,7 @@
 package com.termux.agent.presentation
 
+import com.termux.agent.infrastructure.ssh.DirectoryListingSuccess
+import com.termux.agent.infrastructure.ssh.DirectoryListingError
 import com.termux.agent.infrastructure.ssh.DirectoryListingResult
 import com.termux.agent.infrastructure.ssh.WorkspaceBrowser
 
@@ -92,12 +94,12 @@ fun WorkspacePickerDialog(
         isLoading = true
         errorMessage = null
         when (val result = onListDirectories(requestedPath)) {
-            is DirectoryListingResult.Success -> {
+            is DirectoryListingSuccess -> {
                 currentPath = result.currentPath
                 subdirectories = result.subdirectories
                 isLoading = false
             }
-            is DirectoryListingResult.Error -> {
+            is DirectoryListingError -> {
                 if (!triedHomeFallback && requestedPath.isNotBlank() && requestedPath == initialPath) {
                     triedHomeFallback = true
                     requestedPath = ""

@@ -26,13 +26,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-sealed class MarkdownBlock {
-    data class Header(val level: Int, val text: String) : MarkdownBlock()
-    data class Paragraph(val text: String) : MarkdownBlock()
-    data class CodeBlock(val language: String, val code: String) : MarkdownBlock()
-    data class BulletItem(val text: String) : MarkdownBlock()
-}
-
 object MarkdownParser {
 
     fun parse(raw: String): List<MarkdownBlock> {
@@ -56,31 +49,31 @@ object MarkdownParser {
                 if (i < n && lines[i].trimStart().startsWith("```")) {
                     i++ // skip closing fence
                 }
-                blocks.add(MarkdownBlock.CodeBlock(language, codeLines.joinToString("\n")))
+                blocks.add(MarkdownCodeBlock(language, codeLines.joinToString("\n")))
                 continue
             }
 
             // 2. Headers
             val trimmed = line.trim()
             if (trimmed.startsWith("### ")) {
-                blocks.add(MarkdownBlock.Header(3, trimmed.removePrefix("### ").trim()))
+                blocks.add(MarkdownHeader(3, trimmed.removePrefix("### ").trim()))
                 i++
                 continue
             }
             if (trimmed.startsWith("## ")) {
-                blocks.add(MarkdownBlock.Header(2, trimmed.removePrefix("## ").trim()))
+                blocks.add(MarkdownHeader(2, trimmed.removePrefix("## ").trim()))
                 i++
                 continue
             }
             if (trimmed.startsWith("# ")) {
-                blocks.add(MarkdownBlock.Header(1, trimmed.removePrefix("# ").trim()))
+                blocks.add(MarkdownHeader(1, trimmed.removePrefix("# ").trim()))
                 i++
                 continue
             }
 
             // 3. Bullet items
             if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-                blocks.add(MarkdownBlock.BulletItem(trimmed.substring(2).trim()))
+                blocks.add(MarkdownBulletItem(trimmed.substring(2).trim()))
                 i++
                 continue
             }
@@ -110,7 +103,7 @@ object MarkdownParser {
                 i++
             }
             if (paraLines.isNotEmpty()) {
-                blocks.add(MarkdownBlock.Paragraph(paraLines.joinToString("\n")))
+                blocks.add(MarkdownParagraph(paraLines.joinToString("\n")))
             }
         }
 
@@ -185,7 +178,7 @@ fun MarkdownText(
     ) {
         for (block in blocks) {
             when (block) {
-                is MarkdownBlock.Header -> {
+                is MarkdownHeader -> {
                     val style = when (block.level) {
                         1 -> MaterialTheme.typography.titleLarge
                         2 -> MaterialTheme.typography.titleMedium
@@ -198,14 +191,14 @@ fun MarkdownText(
                         color = textColor
                     )
                 }
-                is MarkdownBlock.Paragraph -> {
+                is MarkdownParagraph -> {
                     Text(
                         text = MarkdownParser.parseInline(block.text),
                         style = MaterialTheme.typography.bodyMedium,
                         color = textColor
                     )
                 }
-                is MarkdownBlock.BulletItem -> {
+                is MarkdownBulletItem -> {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -225,7 +218,7 @@ fun MarkdownText(
                         )
                     }
                 }
-                is MarkdownBlock.CodeBlock -> {
+                is MarkdownCodeBlock -> {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(8.dp),

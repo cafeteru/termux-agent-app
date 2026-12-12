@@ -1,5 +1,7 @@
 package com.termux.agent
 
+import com.termux.agent.infrastructure.ssh.ConnectionConnected
+import com.termux.agent.infrastructure.ssh.ConnectionDisconnected
 import com.termux.agent.infrastructure.android.AgentForegroundService
 import com.termux.agent.infrastructure.ssh.*
 import com.termux.agent.application.config.AppConfig
@@ -97,7 +99,7 @@ class MainActivityE2ETest {
                     ),
                     timeoutMs = 5_000
                 )
-                assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
+                assertTrue("Expected Connected but got $connectState", connectState is ConnectionConnected)
 
                 composeRule.waitForIdle()
                 composeRule.onNodeWithTag("chat_input_field").assertIsDisplayed()
@@ -128,7 +130,7 @@ class MainActivityE2ETest {
                 drainStartedServices()
 
                 val connectState = connectTestServer(server.port)
-                assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
+                assertTrue("Expected Connected but got $connectState", connectState is ConnectionConnected)
 
                 // Connected screen shows Chat directly without terminal UI
                 composeRule.onNodeWithText("Chat").assertDoesNotExist()
@@ -177,7 +179,7 @@ class MainActivityE2ETest {
                 drainStartedServices()
 
                 val connectState = connectTestServer(server.port)
-                assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
+                assertTrue("Expected Connected but got $connectState", connectState is ConnectionConnected)
 
                 composeRule.onNodeWithTag("main_screen_title")
                     .assertIsDisplayed()
@@ -234,7 +236,7 @@ class MainActivityE2ETest {
                 drainStartedServices()
 
                 val connectState = connectTestServer(server.port)
-                assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
+                assertTrue("Expected Connected but got $connectState", connectState is ConnectionConnected)
 
                 composeRule.onNodeWithContentDescription("Lanzar agente en PTY").assertDoesNotExist()
                 composeRule.onNodeWithContentDescription("Limpiar mensajes de chat").assertDoesNotExist()
@@ -286,7 +288,7 @@ class MainActivityE2ETest {
                 drainStartedServices()
 
                 val connectState = connectTestServer(server.port)
-                assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
+                assertTrue("Expected Connected but got $connectState", connectState is ConnectionConnected)
 
                 composeRule.onNodeWithContentDescription("Acciones del agente").performClick()
                 composeRule.onNodeWithText("Seleccionar proyecto").performClick()
@@ -364,7 +366,7 @@ class MainActivityE2ETest {
                 drainStartedServices()
 
                 val connectState = connectTestServer(server.port)
-                assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
+                assertTrue("Expected Connected but got $connectState", connectState is ConnectionConnected)
 
                 composeRule.onNodeWithTag("agent_session_bar")
                     .assertIsDisplayed()
@@ -483,7 +485,7 @@ class MainActivityE2ETest {
                 drainStartedServices()
 
                 val connectState = connectTestServer(server.port)
-                assertTrue("Expected Connected but got $connectState", connectState is ConnectionState.Connected)
+                assertTrue("Expected Connected but got $connectState", connectState is ConnectionConnected)
 
                 // Switch to Copilot in Drawer
                 composeRule.onNodeWithContentDescription("Abrir menú").performClick()
@@ -656,7 +658,7 @@ class MainActivityE2ETest {
             try {
                 composeRule.waitUntil(timeoutMillis = 5_000) {
                     Shadows.shadowOf(Looper.getMainLooper()).idle()
-                    SshSessionManager.connectionState.value is ConnectionState.Connected &&
+                    SshSessionManager.connectionState.value is ConnectionConnected &&
                         shadowNotificationManager.allNotifications.any { notification ->
                             notification.actions?.any { it.title == "Desconectar" } == true
                         }
@@ -676,7 +678,7 @@ class MainActivityE2ETest {
                 assertTrue(shadowNotificationManager.allNotifications.isEmpty())
                 composeRule.waitUntil(timeoutMillis = 5_000) {
                     Shadows.shadowOf(Looper.getMainLooper()).idle()
-                    SshSessionManager.connectionState.value == ConnectionState.Disconnected
+                    SshSessionManager.connectionState.value == ConnectionDisconnected
                 }
             } finally {
                 controller.destroy()
