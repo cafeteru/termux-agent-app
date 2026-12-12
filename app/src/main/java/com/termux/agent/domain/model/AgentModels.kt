@@ -9,6 +9,9 @@ enum class AgentState {
 
 sealed class AdapterEvent {
     data class StateChanged(val state: AgentState) : AdapterEvent()
+    data class PromptReadyTimeout(
+        val message: String = "El agente no quedó listo a tiempo. Intenta enviar nuevamente o recrea la sesión."
+    ) : AdapterEvent()
     data class PermissionRequired(
         val id: String,
         val tool: String,

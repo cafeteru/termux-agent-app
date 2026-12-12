@@ -39,7 +39,9 @@ class CopilotAdapter(private val enterDelayMs: Long = 150L) : AgentAdapter {
     override fun sendPrompt(ptyOutput: OutputStream, text: String) {
         val clean = text.trimEnd('\r', '\n')
         if (clean.isNotEmpty()) {
+            ptyOutput.write("\u001B[200~".toByteArray(Charsets.UTF_8))
             ptyOutput.write(clean.toByteArray(Charsets.UTF_8))
+            ptyOutput.write("\u001B[201~".toByteArray(Charsets.UTF_8))
             ptyOutput.flush()
             if (enterDelayMs > 0L) {
                 try {

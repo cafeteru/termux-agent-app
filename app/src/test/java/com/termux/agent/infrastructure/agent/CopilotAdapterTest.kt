@@ -56,7 +56,7 @@ class CopilotAdapterTest {
         val out = ByteArrayOutputStream()
         adapter.sendPrompt(out, "explain git rebase")
 
-        assertEquals("explain git rebase\r", out.toString(Charsets.UTF_8.name()))
+        assertEquals("\u001B[200~explain git rebase\u001B[201~\r", out.toString(Charsets.UTF_8.name()))
         assertEquals(AgentState.WORKING, adapter.currentState)
     }
 
@@ -151,7 +151,7 @@ class CopilotAdapterTest {
         }
 
         adapter.sendPrompt(recordingOut, "haz pull\n")
-        assertEquals(listOf("haz pull", "\r"), flushedChunks)
+        assertEquals(listOf("\u001B[200~haz pull\u001B[201~", "\r"), flushedChunks)
     }
 
     @Test
@@ -161,6 +161,7 @@ class CopilotAdapterTest {
         assertTrue(adapter.isPromptReady(listOf("❯ ")))
         assertTrue(adapter.isPromptReady(listOf("> ")))
         assertTrue(adapter.isPromptReady(listOf("copilot>")))
+        assertTrue(adapter.isPromptReady(listOf("❯ ", "● Loading: 21 skills")))
 
         adapter.sendPrompt(ByteArrayOutputStream(), "haz pull")
         val event = adapter.onScreenUpdated(

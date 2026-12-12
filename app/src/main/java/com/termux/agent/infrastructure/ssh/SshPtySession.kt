@@ -20,6 +20,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
+import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
@@ -90,6 +91,8 @@ class SshPtySession {
     private var conversationGeneration: Long = 0L
     private var awaitingNewConversation: Boolean = false
     private var agentProcessRunning: Boolean = false
+    private var ptyCols: Int = DEFAULT_PTY_COLS
+    private var ptyRows: Int = DEFAULT_PTY_ROWS
     private var baselineConversationIds: Set<String> = emptySet()
     private val knownIdsByAgent: MutableMap<String, Set<String>> = mutableMapOf()
 
@@ -137,11 +140,12 @@ class SshPtySession {
             shellChannel.setPty(true)
             shellChannel.setPtyType(
                 "xterm-256color",
-                DEFAULT_PTY_COLS,
-                DEFAULT_PTY_ROWS,
-                DEFAULT_PTY_COLS * 8,
-                DEFAULT_PTY_ROWS * 16
+                ptyCols,
+                ptyRows,
+                ptyCols * 8,
+                ptyRows * 16
             )
+            shellChannel.setPtySize(ptyCols, ptyRows, ptyCols * 8, ptyRows * 16)
 
             val shellInput = shellChannel.inputStream
             val shellOutput = shellChannel.outputStream
@@ -209,6 +213,30 @@ class SshPtySession {
                 _agentSessionsLoading.value = false
             }
             isConnected = session?.isConnected == true
+        }
+        if (switched && isConnected) {
+            val stopSent = synchronized(lock) {
+                val output = outputStream?.takeIf { channel?.isConnected == true }
+                val shouldStop = agentProcessRunning || shellDirty
+                if (shouldStop && output != null) {
+                    try {
+                        synchronized(ptyWriteLock) {
+                            output.write(byteArrayOf(0x03))
+                            output.flush()
+                        }
+                        shellDirty = false
+                        agentProcessRunning = false
+                        agentLaunchedAtMs = 0L
+                        agentLaunchOutputSeq = 0L
+                        terminalBuffer.clear()
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                } else true
+            }
+            if (!stopSent) return
+            Thread.sleep(150)
         }
         _activeAdapter.value = adapter
         _agentState.value = adapter.currentState
@@ -596,13 +624,25 @@ class SshPtySession {
     /**
      * Sends a user prompt via the active adapter to the PTY.
      */
-    fun sendPrompt(text: String, workspacePath: String = ""): Boolean {
+    fun sendPrompt(
+        text: String,
+        workspacePath: String = "",
+        readinessTimeoutMs: Long = 15_000L
+    ): Boolean {
         val needsLaunch = synchronized(lock) { !agentProcessRunning }
         if (needsLaunch) {
             _agentState.value = AgentState.WORKING
+            val launchSeq = ptyOutputSeq
             if (!launchActiveAgent(workspacePath)) {
                 _agentState.value = _activeAdapter.value.currentState
                 return false
+            }
+            if (!_activeAdapter.value.supportsSessions) {
+                synchronized(lock) {
+                    agentProcessRunning = true
+                    agentLaunchedAtMs = System.currentTimeMillis()
+                    agentLaunchOutputSeq = launchSeq
+                }
             }
         }
 
@@ -612,7 +652,7 @@ class SshPtySession {
                 ptyOutputSeq > launchSeq && _activeAdapter.value.isPromptReady(terminalBuffer.getLines())
             }
             if (!alreadyReady) {
-                val readyDeadline = launchedAt + 15_000L
+                val readyDeadline = launchedAt + readinessTimeoutMs.coerceAtLeast(50L)
                 var becameReady = false
                 while (System.currentTimeMillis() < readyDeadline) {
                     val isReady = synchronized(lock) {
@@ -638,6 +678,16 @@ class SshPtySession {
                         _agentState.value = _activeAdapter.value.currentState
                         return false
                     }
+                }
+                if (!becameReady) {
+                    synchronized(lock) {
+                        agentLaunchedAtMs = 0L
+                        agentLaunchOutputSeq = 0L
+                    }
+                    _activeAdapter.value.reset()
+                    _adapterEvent.value = AdapterEvent.PromptReadyTimeout()
+                    _agentState.value = AgentState.IDLE
+                    return false
                 }
             }
             synchronized(lock) {
@@ -818,12 +868,13 @@ class SshPtySession {
                 output = outputStream,
                 channel = channel,
                 session = null,
-                monitor = null
+                monitor = monitorThread
             )
             inputStream = null
             outputStream = null
             channel = null
             readerThread = null
+            monitorThread = null
             Quadruple(s, sGen, nextShGen, detached)
         }
 
@@ -841,11 +892,12 @@ class SshPtySession {
             newChannel.setPty(true)
             newChannel.setPtyType(
                 "xterm-256color",
-                DEFAULT_PTY_COLS,
-                DEFAULT_PTY_ROWS,
-                DEFAULT_PTY_COLS * 8,
-                DEFAULT_PTY_ROWS * 16
+                ptyCols,
+                ptyRows,
+                ptyCols * 8,
+                ptyRows * 16
             )
+            newChannel.setPtySize(ptyCols, ptyRows, ptyCols * 8, ptyRows * 16)
             newInput = newChannel.inputStream
             newOutput = newChannel.outputStream
             newChannel.connect(timeoutMs)
@@ -865,6 +917,13 @@ class SshPtySession {
                         name = "termux-ssh-pty-reader"
                     ) {
                         readPtyLoop(newInput, currentSessionGen, nextShellGen)
+                    }
+                    monitorThread = thread(
+                        start = true,
+                        isDaemon = true,
+                        name = "termux-ssh-pty-monitor"
+                    ) {
+                        monitorIdleAndTranscriptLoop(currentSessionGen)
                     }
                     true
                 } else {
@@ -905,6 +964,16 @@ class SshPtySession {
             while (true) {
                 val bytesRead = stream.read(buffer)
                 if (bytesRead < 0) {
+                    val flushed = runCatching {
+                        val output = CharBuffer.allocate(4)
+                        decoder.decode(ByteBuffer.allocate(0), output, true)
+                        output.flip().toString()
+                    }.getOrDefault("")
+                    if (flushed.isNotEmpty()) {
+                        synchronized(lock) {
+                            terminalBuffer.feed(flushed)
+                        }
+                    }
                     handleRemoteTermination(sessionGen, shellGen)
                     break
                 }
@@ -915,7 +984,9 @@ class SshPtySession {
                 }
                 if (!isCurrentSession) break
 
-                val chunk = decoder.decode(ByteBuffer.wrap(buffer, 0, bytesRead)).toString()
+                val output = CharBuffer.allocate(bytesRead * 2)
+                decoder.decode(ByteBuffer.wrap(buffer, 0, bytesRead), output, false)
+                val chunk = output.flip().toString()
                 if (chunk.isEmpty()) continue
                 lastOutputTimestamp = System.currentTimeMillis()
 
@@ -985,8 +1056,7 @@ class SshPtySession {
                     val idleMs = System.currentTimeMillis() - lastTs
                     val screenLines = synchronized(lock) { terminalBuffer.getLines() }
                     val active = _activeAdapter.value
-                    val effectiveIdleMs = if (active.supportsSessions && active.currentState == AgentState.WORKING) 0L else idleMs
-                    val event = active.onScreenUpdated(screenLines, effectiveIdleMs)
+                    val event = active.onScreenUpdated(screenLines, idleMs)
                     if (event != null) {
                         applyAdapterEvent(event)
                     }
@@ -1180,10 +1250,32 @@ class SshPtySession {
             if (sessionGeneration != sessionGen || shellGeneration != shellGen) return
             sessionGeneration++
             shellGeneration++
+            conversationGeneration++
+            terminalBuffer.clear()
+            shellDirty = false
+            awaitingNewConversation = false
+            agentProcessRunning = false
+            agentLaunchedAtMs = 0L
+            agentLaunchOutputSeq = 0L
+            ptyOutputSeq = 0L
+            lastOutputTimestamp = 0L
+            _chatMessages.value = emptyList()
+            _activeConversationId.value = null
+            _activeConversationTitle.value = null
+            _activeAdapter.value.reset()
+            baselineConversationIds = emptySet()
+            knownIdsByAgent.clear()
+            _agentSessions.value = emptyList()
+            _agentSessionsError.value = null
+            _agentSessionsLoading.value = false
             clearSessionRefsLocked()
         }
         closeResources(resources)
-        _connectionState.value = ConnectionState.Error("Sesión PTY cerrada por Termux.")
+        _adapterEvent.value = null
+        _agentState.value = AgentState.IDLE
+        _connectionState.value = ConnectionState.Error(
+            "Sesión PTY cerrada por Termux. Reconecta para recrear el shell."
+        )
     }
 
     private fun clearSessionRefsLocked(): SessionResources {
@@ -1203,6 +1295,27 @@ class SshPtySession {
         runCatching { resources.output?.close() }
         runCatching { resources.channel?.disconnect() }
         runCatching { resources.session?.disconnect() }
+    }
+
+    /**
+     * Updates the interactive PTY dimensions exposed to JSch and the remote shell.
+     */
+    fun resizePty(cols: Int, rows: Int, widthPixels: Int = cols * 8, heightPixels: Int = rows * 16): Boolean {
+        val nextCols = cols.coerceIn(1, 9999)
+        val nextRows = rows.coerceIn(1, 9999)
+        val nextWidth = widthPixels.coerceIn(1, 999999)
+        val nextHeight = heightPixels.coerceIn(1, 999999)
+        val target = synchronized(lock) {
+            ptyCols = nextCols
+            ptyRows = nextRows
+            channel?.takeIf { it.isConnected }
+        } ?: return false
+        return try {
+            target.setPtySize(nextCols, nextRows, nextWidth, nextHeight)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun currentTimestamp(): String {

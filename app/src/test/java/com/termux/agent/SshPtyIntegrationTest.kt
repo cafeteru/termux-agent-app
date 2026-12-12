@@ -1,6 +1,10 @@
 package com.termux.agent
 
 import com.termux.agent.infrastructure.ssh.*
+import com.termux.agent.application.port.AgentAdapter
+import com.termux.agent.domain.model.AdapterEvent
+import com.termux.agent.domain.model.AgentState
+import java.io.OutputStream
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -56,6 +60,123 @@ class SshPtyIntegrationTest {
     }
 
     @Test
+    fun splitUtf8AndPtyResizeStayStreaming() {
+        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
+            val state = SshSessionManager.connect(
+                isTermuxInstalled = { true },
+                config = SshConfig(
+                    host = "127.0.0.1",
+                    port = server.port,
+                    username = "termux",
+                    authMethod = AuthMethod.PASSWORD,
+                    password = "secret"
+                ),
+                timeoutMs = 5_000
+            )
+            assertTrue(state is ConnectionState.Connected)
+
+            awaitCondition(timeoutMs = 5_000) {
+                SshSessionManager.currentScreenTextForTesting().contains(":~$ ")
+            }
+            server.sendOutputBytes(byteArrayOf(0xF0.toByte(), 0x9F.toByte()))
+            server.sendOutputBytes(byteArrayOf(0x98.toByte(), 0x80.toByte()))
+            awaitCondition(timeoutMs = 5_000) {
+                SshSessionManager.currentScreenTextForTesting().contains("😀")
+            }
+
+            assertTrue(SshSessionManager.resizePty(100, 40, 800, 640))
+        }
+    }
+
+    @Test
+    fun readinessTimeoutDoesNotSendPromptAndSurfacesActionableState() {
+        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
+            val state = SshSessionManager.connect(
+                isTermuxInstalled = { true },
+                config = SshConfig(
+                    host = "127.0.0.1",
+                    port = server.port,
+                    username = "termux",
+                    authMethod = AuthMethod.PASSWORD,
+                    password = "secret"
+                ),
+                timeoutMs = 5_000
+            )
+            assertTrue(state is ConnectionState.Connected)
+
+            var promptSent = false
+            val neverReady = object : AgentAdapter {
+                override val id = "never-ready"
+                override val name = "Never Ready"
+                override var currentState = AgentState.IDLE
+                override fun launchCommand(workspacePath: String) = "never-ready"
+                override fun onScreenUpdated(screenLines: List<String>, idleMs: Long): AdapterEvent? = null
+                override fun sendPrompt(ptyOutput: OutputStream, text: String) {
+                    promptSent = true
+                    ptyOutput.write(text.toByteArray(Charsets.UTF_8))
+                }
+                override fun resolvePermission(
+                    ptyOutput: OutputStream,
+                    allow: Boolean,
+                    optionIndex: Int?
+                ) = Unit
+                override fun isPromptReady(screenLines: List<String>) = false
+                override fun reset() {
+                    currentState = AgentState.IDLE
+                }
+            }
+            SshSessionManager.setActiveAdapter(neverReady)
+
+            assertTrue(!SshSessionManager.sendPromptForTesting(
+                text = "draft must remain",
+                workspacePath = "",
+                readinessTimeoutMs = 100L
+            ))
+            assertTrue(!promptSent)
+            assertTrue(!server.receivedRawString().contains("draft must remain"))
+            assertEquals(AgentState.IDLE, SshSessionManager.agentState.value)
+            assertTrue(
+                SshSessionManager.adapterEvent.value is AdapterEvent.PromptReadyTimeout,
+                "Expected readiness timeout event but got ${SshSessionManager.adapterEvent.value}"
+            )
+        }
+    }
+
+    @Test
+    fun switchingAdaptersCancelsCurrentAgentWithoutReopeningThePtyShell() {
+        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
+            val state = SshSessionManager.connect(
+                isTermuxInstalled = { true },
+                config = SshConfig(
+                    host = "127.0.0.1",
+                    port = server.port,
+                    username = "termux",
+                    authMethod = AuthMethod.PASSWORD,
+                    password = "secret"
+                ),
+                timeoutMs = 5_000
+            )
+            assertTrue(state is ConnectionState.Connected)
+            awaitCondition(timeoutMs = 5_000) {
+                SshSessionManager.currentScreenTextForTesting().contains(":~$ ")
+            }
+
+            val before = server.shellSessionCount.get()
+            SshSessionManager.setActiveAdapterById("copilot")
+            SshSessionManager.launchActiveAgent("/home/termux/termux-agent-app")
+
+            assertEquals(before, server.shellSessionCount.get())
+            assertEquals("copilot", SshSessionManager.activeAdapter.value.id)
+            assertTrue(
+                server.receivedCommands.contains(
+                    "cd \"/home/termux/termux-agent-app\" && copilot"
+                )
+            )
+            assertEquals(AgentState.IDLE, SshSessionManager.agentState.value)
+        }
+    }
+
+    @Test
     fun publicKeyAuthAndRemoteExitTransitionsToError() {
         val (privateKeyPem, publicKeyAuthorized) = SshKeyManager.generateKeyPair()
 
@@ -84,8 +205,9 @@ class SshPtyIntegrationTest {
             awaitCondition(timeoutMs = 5_000) {
                 val current = SshSessionManager.connectionState.value
                 current is ConnectionState.Error &&
-                    current.reason == "Sesión PTY cerrada por Termux."
+                    current.reason.contains("Reconecta")
             }
+            assertEquals(com.termux.agent.domain.model.AgentState.IDLE, SshSessionManager.agentState.value)
         }
     }
 
@@ -575,7 +697,7 @@ class SshPtyIntegrationTest {
             )
             Thread.sleep(900)
 
-            assertEquals(com.termux.agent.domain.model.AgentState.WORKING, SshSessionManager.agentState.value)
+            assertEquals(com.termux.agent.domain.model.AgentState.COMPLETED, SshSessionManager.agentState.value)
             assertTrue(SshSessionManager.chatMessages.value.none { it.sender == "agent" })
 
             server.fakeCopilotTranscripts["cop-live-1"] = """

@@ -82,6 +82,10 @@ class FakeSshPtyServer(
         activeCommand?.sendOutput(text)
     }
 
+    fun sendOutputBytes(bytes: ByteArray) {
+        activeCommand?.sendOutputBytes(bytes)
+    }
+
     fun receivedRawString(): String = synchronized(rawBytes) {
         rawBytes.toString(Charsets.UTF_8.name())
     }
@@ -120,6 +124,14 @@ class FakeSshPtyServer(
             val out = output ?: return
             synchronized(outputLock) {
                 out.write(text.toByteArray(Charsets.UTF_8))
+                out.flush()
+            }
+        }
+
+        fun sendOutputBytes(bytes: ByteArray) {
+            val out = output ?: return
+            synchronized(outputLock) {
+                out.write(bytes)
                 out.flush()
             }
         }
