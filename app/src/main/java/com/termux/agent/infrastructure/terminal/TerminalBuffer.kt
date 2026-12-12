@@ -12,16 +12,20 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
     }
     private var cursorRow: Int = 0
     private var cursorCol: Int = 0
+    private var pendingEscape: String? = null
 
     @Synchronized
     fun feed(data: String) {
         if (data.isEmpty()) return
 
         var i = 0
-        val len = data.length
+        val combined = pendingEscape.orEmpty() + data
+        pendingEscape = null
+        val len = combined.length
+        var incompleteEscapeAt: Int? = null
 
         while (i < len) {
-            val c = data[i]
+            val c = combined[i]
 
             when {
                 // Carriage Return: move cursor to column 0 without advancing row
@@ -56,7 +60,13 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
 
                 // Escape sequences
                 c == '\u001B' -> {
-                    i = handleEscapeSequence(data, i)
+                    val result = handleEscapeSequence(combined, i)
+                    if (result.incomplete) {
+                        incompleteEscapeAt = i
+                        i = len
+                    } else {
+                        i = result.nextIndex
+                    }
                 }
 
                 // Normal printable characters
@@ -71,28 +81,35 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
                 }
             }
         }
+
+        val incompleteStart = incompleteEscapeAt
+        if (incompleteStart != null) {
+            pendingEscape = combined.substring(incompleteStart)
+        }
     }
 
-    private fun handleEscapeSequence(data: String, start: Int): Int {
+    private data class EscapeResult(val nextIndex: Int, val incomplete: Boolean = false)
+
+    private fun handleEscapeSequence(data: String, start: Int): EscapeResult {
         val len = data.length
-        if (start + 1 >= len) return len
+        if (start + 1 >= len) return EscapeResult(len, incomplete = true)
 
         val next = data[start + 1]
 
         // CSI: \u001B[
         if (next == '[') {
             var j = start + 2
-            // Read parameter bytes (digits, ';', ':', '?', '>')
-            while (j < len && (data[j].isDigit() || data[j] == ';' || data[j] == ':' || data[j] == '?' || data[j] == '>')) {
+            while (j < len) {
+                val code = data[j].code
+                if (code in 0x40..0x7E) {
+                    val finalByte = data[j]
+                    val param = data.substring(start + 2, j)
+                    handleCsi(finalByte, param)
+                    return EscapeResult(j + 1)
+                }
                 j++
             }
-            if (j < len) {
-                val finalByte = data[j]
-                val param = data.substring(start + 2, j)
-                handleCsi(finalByte, param)
-                return j + 1
-            }
-            return len
+            return EscapeResult(len, incomplete = true)
         }
 
         // OSC: \u001B] ... (\u0007 | \u001B\)
@@ -100,22 +117,23 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
             var j = start + 2
             while (j < len) {
                 if (data[j] == '\u0007') {
-                    return j + 1
+                    return EscapeResult(j + 1)
                 }
                 if (data[j] == '\u001B' && j + 1 < len && data[j + 1] == '\\') {
-                    return j + 2
+                    return EscapeResult(j + 2)
                 }
                 j++
             }
-            return len
+            return EscapeResult(len, incomplete = true)
         }
 
         // 2-byte escape sequences like charset designation \u001B(B or stray escapes
         if (next in "()#*+") {
-            return minOf(len, start + 3)
+            if (start + 2 >= len) return EscapeResult(len, incomplete = true)
+            return EscapeResult(minOf(len, start + 3))
         }
 
-        return start + 2
+        return EscapeResult(start + 2)
     }
 
     private fun handleCsi(command: Char, param: String) {
@@ -330,5 +348,6 @@ class TerminalBuffer(private val maxLines: Int = 1_000) {
         lines.add(ArrayList())
         cursorRow = 0
         cursorCol = 0
+        pendingEscape = null
     }
 }

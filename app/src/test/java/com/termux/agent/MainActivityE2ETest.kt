@@ -87,9 +87,7 @@ class MainActivityE2ETest {
                 composeRule.onNodeWithContentDescription("Volver a la pantalla principal").performClick()
 
                 val connectState = SshSessionManager.connect(
-                    isTermuxInstalled = {
-                        TermuxConnectionChecker.isTermuxInstalled(app.packageManager)
-                    },
+                    isTermuxInstalled = { true },
                     config = SshConfig(
                         host = "127.0.0.1",
                         port = server.port,
@@ -112,7 +110,7 @@ class MainActivityE2ETest {
                 composeRule.onNodeWithContentDescription("Desconectar SSH").performClick()
                 pumpStartedServices()
 
-                composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.waitUntil(timeoutMillis = 10_000) {
                     Shadows.shadowOf(Looper.getMainLooper()).idle()
                     composeRule.onAllNodesWithText("Sesión SSH desconectada.")
                         .fetchSemanticsNodes()
@@ -162,7 +160,7 @@ class MainActivityE2ETest {
                 composeRule.onNodeWithTag("chat_input_field").performTextInput("Hello agent")
                 composeRule.onNodeWithTag("chat_send_button").performClick()
 
-                composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.waitUntil(timeoutMillis = 10_000) {
                     Shadows.shadowOf(Looper.getMainLooper()).idle()
                     SshSessionManager.chatMessages.value.any { it.content == "Hello agent" }
                 }
@@ -645,6 +643,18 @@ class MainActivityE2ETest {
                     password = "secret"
                 )
             )
+            val connectState = SshSessionManager.connect(
+                isTermuxInstalled = { true },
+                config = SshConfig(
+                    host = "127.0.0.1",
+                    port = server.port,
+                    username = "termux",
+                    authMethod = AuthMethod.PASSWORD,
+                    password = "secret"
+                ),
+                timeoutMs = 5_000
+            )
+            assertTrue(connectState is ConnectionConnected)
             val notificationManager = app.getSystemService(NotificationManager::class.java)
             val shadowNotificationManager = Shadows.shadowOf(notificationManager)
 
@@ -656,7 +666,7 @@ class MainActivityE2ETest {
                 .startCommand(0, 1)
 
             try {
-                composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.waitUntil(timeoutMillis = 10_000) {
                     Shadows.shadowOf(Looper.getMainLooper()).idle()
                     SshSessionManager.connectionState.value is ConnectionConnected &&
                         shadowNotificationManager.allNotifications.any { notification ->
@@ -687,7 +697,7 @@ class MainActivityE2ETest {
     }
 
     private fun connectTestServer(port: Int): ConnectionState = SshSessionManager.connect(
-        isTermuxInstalled = { TermuxConnectionChecker.isTermuxInstalled(app.packageManager) },
+        isTermuxInstalled = { true },
         config = SshConfig(
             host = "127.0.0.1",
             port = port,

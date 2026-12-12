@@ -43,6 +43,14 @@ internal class FakePtyCommand(
         }
     }
 
+    fun sendOutputBytes(bytes: ByteArray) {
+        val out = output ?: return
+        synchronized(outputLock) {
+            out.write(bytes)
+            out.flush()
+        }
+    }
+
     override fun start(channel: ChannelSession?, env: Environment?) {
         val out = output ?: return
         val inp = input ?: return

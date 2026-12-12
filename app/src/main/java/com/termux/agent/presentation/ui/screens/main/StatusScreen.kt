@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -120,6 +122,7 @@ fun StatusScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? ComponentActivity
+    val density = LocalDensity.current
     var showNotificationRationale by rememberSaveable { mutableStateOf(false) }
     var notificationPromptChecked by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(notificationPromptChecked) {
@@ -207,7 +210,16 @@ fun StatusScreen(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        modifier = modifier,
+        modifier = modifier.onSizeChanged { size ->
+            val cols = (size.width / (density.density * 8f)).toInt().coerceIn(1, 9999)
+            val rows = (size.height / (density.density * 16f)).toInt().coerceIn(1, 9999)
+            SshSessionManager.resizePty(
+                cols,
+                rows,
+                size.width,
+                size.height
+            )
+        },
         drawerContent = {
             ModalDrawerSheet {
                 DrawerOptionsMenu(
@@ -224,6 +236,7 @@ fun StatusScreen(
                             agentState == AgentState.WAITING_PERMISSION
                         ) return@DrawerOptionsMenu
                         SshSessionManager.setActiveAdapterById(id)
+                        SshSessionManager.launchActiveAgentAsync(selectedWorkspacePath)
                         currentScreen = MainScreen.MAIN
                         scope.launch { drawerState.close() }
                     },

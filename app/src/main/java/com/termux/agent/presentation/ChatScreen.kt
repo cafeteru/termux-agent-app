@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.termux.agent.application.port.AgentAdapter
 import com.termux.agent.domain.model.AdapterEvent
+import com.termux.agent.domain.model.AdapterPromptReadyTimeout
 import com.termux.agent.domain.model.AgentState
 import com.termux.agent.domain.model.ChatMessage
 
@@ -148,6 +149,24 @@ fun ChatScreen(
                     contentPadding = PaddingValues(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (adapterEvent is AdapterPromptReadyTimeout) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("prompt_ready_timeout")
+                            ) {
+                                Text(
+                                    text = adapterEvent.message,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+                    }
                     items(messages) { message ->
                         ChatMessageItem(message = message)
                     }

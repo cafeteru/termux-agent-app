@@ -106,6 +106,12 @@ object SshSessionManager {
     fun sendPrompt(text: String, workspacePath: String = ""): Boolean =
         activeSession.sendPrompt(text, workspacePath)
 
+    internal fun sendPromptForTesting(
+        text: String,
+        workspacePath: String = "",
+        readinessTimeoutMs: Long
+    ): Boolean = activeSession.sendPrompt(text, workspacePath, readinessTimeoutMs)
+
     fun sendPromptAsync(text: String, workspacePath: String = "") =
         activeSession.sendPromptAsync(text, workspacePath)
 
@@ -128,6 +134,9 @@ object SshSessionManager {
     ): ConnectionState = activeSession.connect(isTermuxInstalled, config, timeoutMs)
 
     fun sendCommand(command: String): Boolean = activeSession.sendCommand(command)
+
+    fun resizePty(cols: Int, rows: Int, widthPixels: Int = cols * 8, heightPixels: Int = rows * 16): Boolean =
+        activeSession.resizePty(cols, rows, widthPixels, heightPixels)
 
     fun disconnect() = activeSession.disconnect(updateState = true)
 }

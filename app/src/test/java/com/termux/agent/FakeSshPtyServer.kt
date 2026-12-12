@@ -82,6 +82,10 @@ class FakeSshPtyServer(
         activeCommand?.sendOutput(text)
     }
 
+    fun sendOutputBytes(bytes: ByteArray) {
+        activeCommand?.sendOutputBytes(bytes)
+    }
+
     fun receivedRawString(): String = synchronized(rawBytes) {
         rawBytes.toString(Charsets.UTF_8.name())
     }

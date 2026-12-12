@@ -66,6 +66,30 @@ class TerminalBufferTest {
     }
 
     @Test
+    fun retainsSplitAnsiCsiAndOscAcrossFeedCalls() {
+        val buffer = TerminalBuffer()
+
+        buffer.feed("before\u001B[")
+        buffer.feed("31mred")
+        buffer.feed("\u001B")
+        buffer.feed("]0;term")
+        buffer.feed("\u0007after")
+
+        assertEquals("beforeredafter", buffer.renderPlainText())
+    }
+
+    @Test
+    fun retainsUnterminatedAnsiUntilItIsCompleted() {
+        val buffer = TerminalBuffer()
+
+        buffer.feed("hello\u001B[31")
+        assertEquals("hello", buffer.renderPlainText())
+        buffer.feed("m world")
+
+        assertEquals("hello world", buffer.renderPlainText())
+    }
+
+    @Test
     fun getLinesReturnsListOfPlainStrings() {
         val buffer = TerminalBuffer()
         buffer.feed("line1\r\n\u001B[32mline2\u001B[0m\r\nline3")
