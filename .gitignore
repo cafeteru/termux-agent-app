@@ -13,3 +13,5 @@ build/
 *.aab
 *.ap_
 *.dex
+# Graphify generated artifacts
+graphify-out/
