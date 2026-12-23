@@ -32,6 +32,9 @@ If no device is listed, say so; a green build is not a device check.
   `"$ADB" shell dumpsys window | grep mCurrentFocus`
 - If the screen is locked, ask for it to be unlocked. Never type a PIN.
 - Do not change system settings, and read only this app's notifications.
+- Installing replaces the build on the phone, including uncommitted work from
+  another worktree. Check `git worktree list` for it first and say what the new
+  APK leaves out.
 - Say which test conversations or files were left on the device.
 
 ## Drive the UI
