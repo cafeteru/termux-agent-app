@@ -5,7 +5,6 @@ import com.termux.agent.domain.model.AdapterTurnCompleted
 import android.os.Handler
 import android.os.Looper
 import com.termux.agent.application.config.AppConfig
-import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.Session
 import com.termux.agent.application.port.AgentAdapter
@@ -19,7 +18,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
@@ -30,21 +28,23 @@ import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 /**
- * Manages a persistent JSch SSH session with an interactive PTY shell channel.
+ * One agent running in its own interactive PTY shell channel of the shared SSH connection.
  */
-class SshPtySession {
+class SshPtySession internal constructor(
+    private val connection: SshConnection,
+    initialAdapter: AgentAdapter,
+    private val onShellLost: (SshPtySession) -> Unit
+) {
     private val lock = Any()
     private val ptyWriteLock = Any()
+    private val shellReopenLock = Any()
     private val writeExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "termux-ssh-pty-writer").apply { isDaemon = true }
     }
 
-    private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionChecking)
-    val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
-
     private val terminalBuffer = TerminalBuffer()
 
-    private val _activeAdapter = MutableStateFlow<AgentAdapter>(AdapterRegistry.getDefaultAdapter())
+    private val _activeAdapter = MutableStateFlow(initialAdapter)
     val activeAdapter: StateFlow<AgentAdapter> = _activeAdapter.asStateFlow()
 
     private val _adapterEvent = MutableStateFlow<AdapterEvent?>(null)
@@ -94,111 +94,27 @@ class SshPtySession {
     private var conversationGeneration: Long = 0L
     private var awaitingNewConversation: Boolean = false
     private var agentProcessRunning: Boolean = false
-    private var ptyCols: Int = DEFAULT_PTY_COLS
-    private var ptyRows: Int = DEFAULT_PTY_ROWS
     private var baselineConversationIds: Set<String> = emptySet()
-    private val knownIdsByAgent: MutableMap<String, Set<String>> = mutableMapOf()
 
-    /**
-     * Connects to Termux SSH, opens an xterm-256color PTY shell, and starts reading PTY output.
-     */
-    fun connect(
-        isTermuxInstalled: () -> Boolean,
-        config: SshConfig,
-        timeoutMs: Int = AppConfig.DEFAULT_CONNECT_TIMEOUT_MS
-    ): ConnectionState {
-        disconnect(updateState = false)
-
-        val (currentGeneration, currentShellGeneration) = synchronized(lock) {
-            val nextSessionGen = ++sessionGeneration
-            val nextShellGen = ++shellGeneration
-            conversationGeneration++
-            shellDirty = false
-            awaitingNewConversation = false
-            agentProcessRunning = false
-            agentLaunchedAtMs = 0L
-            agentLaunchOutputSeq = 0L
-            ptyOutputSeq = 0L
-            baselineConversationIds = emptySet()
-            knownIdsByAgent.clear()
-            _agentSessions.value = emptyList()
-            _agentSessionsError.value = null
-            _agentSessionsLoading.value = false
-            nextSessionGen to nextShellGen
-        }
-        lastOutputTimestamp = 0L
-        _connectionState.value = ConnectionChecking
-
-        TermuxConnectionChecker.validateConfig(isTermuxInstalled, config)?.let { error ->
-            _connectionState.value = error
-            return error
-        }
-
-        var openedSession: Session? = null
-        var openedChannel: ChannelShell? = null
-        return try {
-            openedSession = TermuxConnectionChecker.openConnectedSession(config, timeoutMs)
-            val shellChannel = openedSession.openChannel("shell") as ChannelShell
-            openedChannel = shellChannel
-            shellChannel.setPty(true)
-            shellChannel.setPtyType(
-                "xterm-256color",
-                ptyCols,
-                ptyRows,
-                ptyCols * 8,
-                ptyRows * 16
-            )
-            shellChannel.setPtySize(ptyCols, ptyRows, ptyCols * 8, ptyRows * 16)
-
-            val shellInput = shellChannel.inputStream
-            val shellOutput = shellChannel.outputStream
-            shellChannel.connect(timeoutMs)
-
-            val initialIdsByAgent = AdapterRegistry.availableAdapters()
-                .associate { adapter ->
-                    adapter.id.lowercase() to fetchStateIds(adapter, openedSession, currentGeneration).toSet()
-                }
-
-            synchronized(lock) {
-                session = openedSession
-                channel = shellChannel
-                inputStream = shellInput
-                outputStream = shellOutput
-                knownIdsByAgent.putAll(initialIdsByAgent)
-                baselineConversationIds = knownIdsByAgent[_activeAdapter.value.id.lowercase()].orEmpty()
-                readerThread = thread(
-                    start = true,
-                    isDaemon = true,
-                    name = "termux-ssh-pty-reader"
-                ) {
-                    readPtyLoop(shellInput, currentGeneration, currentShellGeneration)
-                }
-                monitorThread = thread(
-                    start = true,
-                    isDaemon = true,
-                    name = "termux-ssh-pty-monitor"
-                ) {
-                    monitorIdleAndTranscriptLoop(currentGeneration)
-                }
-            }
-
-            val serverBanner = openedSession.serverVersion ?: "SSH-2.0"
-            val connected = ConnectionConnected(config.host, config.port, serverBanner)
-            _connectionState.value = connected
-            connected
-        } catch (e: Exception) {
-            runCatching { openedChannel?.disconnect() }
-            runCatching { openedSession?.disconnect() }
-            disconnect(updateState = false)
-            val error = TermuxConnectionChecker.mapSshError(e, config)
-            _connectionState.value = error
-            error
-        }
+    /** Uses [activeSession] for the shell of this agent. Does no network work. */
+    internal fun bind(activeSession: Session) = synchronized(lock) {
+        session = activeSession
+        _agentSessions.value = emptyList()
+        _agentSessionsError.value = null
+        _agentSessionsLoading.value = false
+        baselineConversationIds = connection.knownIdsByAgent[_activeAdapter.value.id.lowercase()].orEmpty()
     }
 
+    internal val hasLiveShell: Boolean
+        get() = synchronized(lock) { channel?.isConnected == true }
+
+    /**
+     * Selects [adapter]. Safe to call from the UI thread: any SSH work runs on the writer thread.
+     */
     fun setActiveAdapter(adapter: AgentAdapter) {
         val switched: Boolean
         val isConnected: Boolean
+        val staleShell: Long
         synchronized(lock) {
             switched = !adapter.id.equals(_activeAdapter.value.id, ignoreCase = true)
             if (switched) {
@@ -207,44 +123,35 @@ class SshPtySession {
                 agentProcessRunning = false
                 agentLaunchedAtMs = 0L
                 agentLaunchOutputSeq = 0L
-                baselineConversationIds = knownIdsByAgent[adapter.id.lowercase()].orEmpty()
+                baselineConversationIds = connection.knownIdsByAgent[adapter.id.lowercase()].orEmpty()
                 _activeConversationId.value = null
                 _activeConversationTitle.value = null
                 _chatMessages.value = emptyList()
                 _agentSessions.value = emptyList()
                 _agentSessionsError.value = null
                 _agentSessionsLoading.value = false
+                adapter.reset()
+                if (shellDirty) {
+                    // Stop reading the previous agent's screen until its shell is replaced.
+                    shellGeneration++
+                    terminalBuffer.clear()
+                    lastOutputTimestamp = 0L
+                }
             }
+            _activeAdapter.value = adapter
+            _agentState.value = adapter.currentState
+            staleShell = shellGeneration
             isConnected = session?.isConnected == true
         }
         if (switched && isConnected) {
-            val stopSent = synchronized(lock) {
-                val output = outputStream?.takeIf { channel?.isConnected == true }
-                val shouldStop = agentProcessRunning || shellDirty
-                if (shouldStop && output != null) {
-                    try {
-                        synchronized(ptyWriteLock) {
-                            output.write(byteArrayOf(0x03))
-                            output.flush()
-                        }
-                        shellDirty = false
-                        agentProcessRunning = false
-                        agentLaunchedAtMs = 0L
-                        agentLaunchOutputSeq = 0L
-                        terminalBuffer.clear()
-                        true
-                    } catch (_: Exception) {
-                        false
-                    }
-                } else true
+            writeExecutor.execute {
+                // A reopened shell starts a monitor that lists the sessions itself.
+                if (shellDirty) {
+                    reopenDirtyShell(staleShell)
+                } else if (adapter.supportsSessions) {
+                    refreshAgentSessions()
+                }
             }
-            if (!stopSent) return
-            Thread.sleep(150)
-        }
-        _activeAdapter.value = adapter
-        _agentState.value = adapter.currentState
-        if (switched && isConnected && adapter.supportsSessions) {
-            refreshAgentSessionsAsync()
         }
     }
 
@@ -409,7 +316,7 @@ class SshPtySession {
         val agentId = adapter.id
         if (!adapter.supportsSessions) return false
 
-        val (sessionGen, convGen, needsReopen) = synchronized(lock) {
+        val (sessionGen, convGen) = synchronized(lock) {
             if (session?.isConnected != true) return false
             val nextConvGen = ++conversationGeneration
             awaitingNewConversation = false
@@ -419,12 +326,12 @@ class SshPtySession {
             _activeConversationId.value = cleanId
             _activeConversationTitle.value = resolvedTitle
             _chatMessages.value = emptyList()
-            Triple(sessionGeneration, nextConvGen, shellDirty)
+            sessionGeneration to nextConvGen
         }
 
         syncTranscriptById(adapter, cleanId, sessionGen, convGen, allowTurnCompletion = false)
 
-        if (needsReopen && !reopenShellChannel()) {
+        if (!reopenDirtyShell()) {
             return false
         }
 
@@ -469,12 +376,12 @@ class SshPtySession {
             emptySet()
         }
 
-        val needsReopen = synchronized(lock) {
+        synchronized(lock) {
             conversationGeneration++
             if (supportsSessions) {
                 val key = agentId.lowercase()
-                val mergedBaseline = knownIdsByAgent[key].orEmpty() + capturedIds
-                knownIdsByAgent[key] = mergedBaseline
+                val mergedBaseline = connection.knownIdsByAgent[key].orEmpty() + capturedIds
+                connection.knownIdsByAgent[key] = mergedBaseline
                 baselineConversationIds = mergedBaseline
                 awaitingNewConversation = true
             } else {
@@ -483,7 +390,6 @@ class SshPtySession {
             _activeConversationId.value = null
             _activeConversationTitle.value = null
             _chatMessages.value = emptyList()
-            shellDirty
         }
 
         if (!launchAgent) {
@@ -492,7 +398,7 @@ class SshPtySession {
         if (activeSession == null) {
             return false
         }
-        if (needsReopen && !reopenShellChannel()) {
+        if (!reopenDirtyShell()) {
             return false
         }
         val seqBeforeLaunch = ptyOutputSeq
@@ -529,81 +435,6 @@ class SshPtySession {
 
     fun launchActiveAgentAsync(workspacePath: String = "") {
         writeExecutor.execute { launchActiveAgent(workspacePath) }
-    }
-
-    /**
-     * Lists subdirectories of [path] (or remote `$HOME` when blank) over a short-lived SSH exec channel.
-     */
-    fun listDirectories(
-        path: String = "",
-        timeoutMs: Int = AppConfig.DEFAULT_CONNECT_TIMEOUT_MS
-    ): DirectoryListingResult {
-        val activeSession = synchronized(lock) {
-            session?.takeIf { it.isConnected }
-        } ?: return DirectoryListingError("No hay una sesión SSH activa.")
-
-        return try {
-            val (rawOutput, exitStatus) = runExecCommand(
-                activeSession = activeSession,
-                command = WorkspaceBrowser.LIST_DIRECTORIES_COMMAND,
-                stdinPayload = WorkspaceBrowser.sanitizeRequestedPath(path) + "\n",
-                timeoutMs = timeoutMs,
-                maxBytes = 256 * 1024
-            )
-            WorkspaceBrowser.parseDirectoryListingOutput(rawOutput, exitStatus)
-        } catch (e: Exception) {
-            DirectoryListingError(
-                "Error SSH al explorar directorios: ${e.message ?: e.javaClass.simpleName}"
-            )
-        }
-    }
-
-    private fun runExecCommand(
-        activeSession: Session,
-        command: String,
-        stdinPayload: String? = null,
-        timeoutMs: Int,
-        maxBytes: Int = 512 * 1024
-    ): Pair<String, Int> {
-        var exec: ChannelExec? = null
-        return try {
-            exec = activeSession.openChannel("exec") as ChannelExec
-            exec.setCommand(command)
-            val stdout = exec.inputStream
-            val stdin = if (stdinPayload != null) exec.outputStream else null
-            exec.connect(timeoutMs)
-
-            if (stdin != null && stdinPayload != null) {
-                stdin.write(stdinPayload.toByteArray(Charsets.UTF_8))
-                stdin.flush()
-                stdin.close()
-            }
-
-            val outBuffer = ByteArrayOutputStream()
-            val chunk = ByteArray(4096)
-            val deadlineNanos = System.nanoTime() + timeoutMs.coerceAtLeast(1).toLong() * 1_000_000L
-            while (true) {
-                if (System.nanoTime() >= deadlineNanos) {
-                    runCatching { exec.disconnect() }
-                    throw java.net.SocketTimeoutException("SSH exec timeout")
-                }
-                val read = stdout.read(chunk)
-                if (read < 0) break
-                if (read == 0) continue
-                val remaining = maxBytes - outBuffer.size()
-                if (remaining <= 0) break
-                outBuffer.write(chunk, 0, minOf(read, remaining))
-            }
-
-            val deadline = System.currentTimeMillis() + 1_000L
-            while (!exec.isClosed && System.currentTimeMillis() < deadline) {
-                Thread.sleep(10)
-            }
-
-            String(outBuffer.toByteArray(), Charsets.UTF_8) to exec.exitStatus
-        } finally {
-            runCatching { exec?.disconnect() }
-        }
     }
 
     internal fun emitAdapterEventForTesting(event: AdapterEvent) {
@@ -719,7 +550,7 @@ class SshPtySession {
                     _activeConversationId.value == null &&
                     !awaitingNewConversation
                 ) {
-                    baselineConversationIds = knownIdsByAgent[agentId.lowercase()].orEmpty()
+                    baselineConversationIds = connection.knownIdsByAgent[agentId.lowercase()].orEmpty()
                     awaitingNewConversation = true
                 }
                 val userMsg = ChatMessage(
@@ -809,7 +640,7 @@ class SshPtySession {
                     _activeConversationId.value == null &&
                     !awaitingNewConversation
                 ) {
-                    baselineConversationIds = knownIdsByAgent[_activeAdapter.value.id.lowercase()].orEmpty()
+                    baselineConversationIds = connection.knownIdsByAgent[_activeAdapter.value.id.lowercase()].orEmpty()
                     awaitingNewConversation = true
                 }
             }
@@ -820,9 +651,9 @@ class SshPtySession {
     }
 
     /**
-     * Closes the active PTY streams, shell channel, and SSH session.
+     * Closes the PTY streams and shell channel. The shared SSH connection stays open.
      */
-    fun disconnect(updateState: Boolean = true) {
+    internal fun detach() {
         val resources = synchronized(lock) {
             terminalBuffer.clear()
             sessionGeneration++
@@ -834,28 +665,61 @@ class SshPtySession {
             agentLaunchedAtMs = 0L
             agentLaunchOutputSeq = 0L
             ptyOutputSeq = 0L
-            baselineConversationIds = emptySet()
-            knownIdsByAgent.clear()
-            clearSessionRefsLocked()
-        }
-        if (updateState) {
-            _activeAdapter.value.reset()
-            _activeAdapter.value = AdapterRegistry.getDefaultAdapter()
-            _adapterEvent.value = null
-            _agentState.value = AgentState.IDLE
-            _chatMessages.value = emptyList()
-            _activeConversationId.value = null
-            _activeConversationTitle.value = null
-            _agentSessions.value = emptyList()
-            _agentSessionsError.value = null
-            _agentSessionsLoading.value = false
             lastOutputTimestamp = 0L
-            _connectionState.value = ConnectionDisconnected
+            baselineConversationIds = emptySet()
+            clearSessionRefsLocked()
         }
         closeResources(resources)
     }
 
-    private fun reopenShellChannel(timeoutMs: Int = AppConfig.DEFAULT_CONNECT_TIMEOUT_MS): Boolean {
+    internal fun disconnectAndReset() {
+        detach()
+        _activeAdapter.value.reset()
+        _activeAdapter.value = AdapterRegistry.getDefaultAdapter()
+        clearConversationState()
+    }
+
+    internal fun resetAfterConnectionLoss() {
+        detach()
+        _activeAdapter.value.reset()
+        clearConversationState()
+    }
+
+    private fun clearConversationState() {
+        _adapterEvent.value = null
+        _agentState.value = AgentState.IDLE
+        _chatMessages.value = emptyList()
+        _activeConversationId.value = null
+        _activeConversationTitle.value = null
+        _agentSessions.value = emptyList()
+        _agentSessionsError.value = null
+        _agentSessionsLoading.value = false
+    }
+
+    /** Releases a session that will not be used again. */
+    internal fun dispose() {
+        detach()
+        writeExecutor.shutdown()
+    }
+
+    /**
+     * Replaces the shell channel, which terminates whatever agent it was running. An agent TUI
+     * cannot be quit reliably by typing into it. With [onlyGeneration], a shell that has been
+     * replaced since then is left alone.
+     */
+    private fun reopenDirtyShell(onlyGeneration: Long? = null): Boolean = synchronized(shellReopenLock) {
+        val replaced = onlyGeneration != null && shellGeneration != onlyGeneration
+        replaced || !shellDirty || reopenShellChannel()
+    }
+
+    private fun reopenShellChannel(): Boolean =
+        runCatching { openShell(AppConfig.DEFAULT_CONNECT_TIMEOUT_MS) }.getOrDefault(false)
+
+    /**
+     * Opens a new shell channel, replacing the previous one. Returns false when the session
+     * changed meanwhile and throws when the channel cannot be opened.
+     */
+    internal fun openShell(timeoutMs: Int): Boolean {
         val (activeSession, currentSessionGen, nextShellGen, oldShell) = synchronized(lock) {
             val s = session?.takeIf { it.isConnected } ?: return false
             val sGen = sessionGeneration
@@ -893,14 +757,8 @@ class SshPtySession {
         return try {
             newChannel = activeSession.openChannel("shell") as ChannelShell
             newChannel.setPty(true)
-            newChannel.setPtyType(
-                "xterm-256color",
-                ptyCols,
-                ptyRows,
-                ptyCols * 8,
-                ptyRows * 16
-            )
-            newChannel.setPtySize(ptyCols, ptyRows, ptyCols * 8, ptyRows * 16)
+            val size = connection.ptySize
+            newChannel.setPtyType("xterm-256color", size.cols, size.rows, size.widthPixels, size.heightPixels)
             newInput = newChannel.inputStream
             newOutput = newChannel.outputStream
             newChannel.connect(timeoutMs)
@@ -950,11 +808,11 @@ class SshPtySession {
                 Thread.sleep(20)
             }
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             runCatching { newInput?.close() }
             runCatching { newOutput?.close() }
             runCatching { newChannel?.disconnect() }
-            false
+            throw e
         }
     }
 
@@ -1052,7 +910,10 @@ class SshPtySession {
                 val (isCurrent, shellConnected) = synchronized(lock) {
                     (sessionGeneration == generation && session?.isConnected == true) to (channel?.isConnected == true)
                 }
-                if (!isCurrent) break
+                if (!isCurrent) {
+                    if (synchronized(lock) { sessionGeneration == generation }) onShellLost(this)
+                    break
+                }
 
                 val lastTs = lastOutputTimestamp
                 if (lastTs > 0L && shellConnected) {
@@ -1149,7 +1010,7 @@ class SshPtySession {
             } else {
                 awaitingNewConversation = false
                 val key = agentId.lowercase()
-                knownIdsByAgent[key] = knownIdsByAgent[key].orEmpty() + currentIds
+                connection.knownIdsByAgent[key] = connection.knownIdsByAgent[key].orEmpty() + currentIds
                 _activeConversationId.value = newId
                 if (_activeConversationTitle.value.isNullOrBlank()) {
                     val userTitle = _chatMessages.value
@@ -1249,36 +1110,10 @@ class SshPtySession {
     }
 
     private fun handleRemoteTermination(sessionGen: Long, shellGen: Long) {
-        val resources = synchronized(lock) {
-            if (sessionGeneration != sessionGen || shellGeneration != shellGen) return
-            sessionGeneration++
-            shellGeneration++
-            conversationGeneration++
-            terminalBuffer.clear()
-            shellDirty = false
-            awaitingNewConversation = false
-            agentProcessRunning = false
-            agentLaunchedAtMs = 0L
-            agentLaunchOutputSeq = 0L
-            ptyOutputSeq = 0L
-            lastOutputTimestamp = 0L
-            _chatMessages.value = emptyList()
-            _activeConversationId.value = null
-            _activeConversationTitle.value = null
-            _activeAdapter.value.reset()
-            baselineConversationIds = emptySet()
-            knownIdsByAgent.clear()
-            _agentSessions.value = emptyList()
-            _agentSessionsError.value = null
-            _agentSessionsLoading.value = false
-            clearSessionRefsLocked()
+        val current = synchronized(lock) {
+            sessionGeneration == sessionGen && shellGeneration == shellGen
         }
-        closeResources(resources)
-        _adapterEvent.value = null
-        _agentState.value = AgentState.IDLE
-        _connectionState.value = ConnectionError(
-            "Sesión PTY cerrada por Termux. Reconecta para recrear el shell."
-        )
+        if (current) onShellLost(this)
     }
 
     private fun clearSessionRefsLocked(): SessionResources {
@@ -1300,34 +1135,15 @@ class SshPtySession {
         runCatching { resources.session?.disconnect() }
     }
 
-    /**
-     * Updates the interactive PTY dimensions exposed to JSch and the remote shell.
-     */
-    fun resizePty(cols: Int, rows: Int, widthPixels: Int = cols * 8, heightPixels: Int = rows * 16): Boolean {
-        val nextCols = cols.coerceIn(1, 9999)
-        val nextRows = rows.coerceIn(1, 9999)
-        val nextWidth = widthPixels.coerceIn(1, 999999)
-        val nextHeight = heightPixels.coerceIn(1, 999999)
-        val target = synchronized(lock) {
-            ptyCols = nextCols
-            ptyRows = nextRows
-            channel?.takeIf { it.isConnected }
-        } ?: return false
-        return try {
-            target.setPtySize(nextCols, nextRows, nextWidth, nextHeight)
-            true
-        } catch (_: Exception) {
-            false
-        }
+    /** Sends the connection's PTY size to this shell. Does network work. */
+    internal fun applyPtySize() {
+        val target = synchronized(lock) { channel?.takeIf { it.isConnected } } ?: return
+        val size = connection.ptySize
+        runCatching { target.setPtySize(size.cols, size.rows, size.widthPixels, size.heightPixels) }
     }
 
     private fun currentTimestamp(): String {
         val sdf = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
         return sdf.format(java.util.Date())
-    }
-
-    companion object {
-        private const val DEFAULT_PTY_COLS = 80
-        private const val DEFAULT_PTY_ROWS = 24
     }
 }

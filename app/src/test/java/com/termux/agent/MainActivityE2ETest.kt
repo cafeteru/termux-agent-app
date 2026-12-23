@@ -272,6 +272,17 @@ class MainActivityE2ETest {
                         .fetchSemanticsNodes()
                         .isEmpty()
                 )
+
+                // Closing the open agent needs confirmation, and cancelling keeps it.
+                composeRule.onNodeWithText("¿Cerrar el agente actual?").assertIsDisplayed()
+                composeRule.onNodeWithText("Cancelar").performClick()
+                composeRule.waitForIdle()
+                composeRule.onNodeWithText("¿Cerrar el agente actual?").assertDoesNotExist()
+                assertTrue(SshSessionManager.chatMessages.value.any { it.content == "Hola menú" })
+
+                composeRule.onNodeWithContentDescription("Acciones del agente").performClick()
+                composeRule.onNodeWithText("Limpiar chat").performSemanticsAction(SemanticsActions.OnClick)
+                composeRule.onNodeWithText("Cerrar y continuar").performClick()
                 composeRule.waitUntil(timeoutMillis = 5_000) {
                     SshSessionManager.chatMessages.value.isEmpty()
                 }
@@ -525,6 +536,7 @@ class MainActivityE2ETest {
 
                 // The global action starts a fresh Copilot conversation in the selected workspace
                 composeRule.onNodeWithTag("drawer_new_session_button").performSemanticsAction(SemanticsActions.OnClick)
+                composeRule.onNodeWithText("Cerrar y continuar").performClick()
                 composeRule.waitUntil(timeoutMillis = 5_000) {
                     SshSessionManager.activeConversationId.value == null &&
                         SshSessionManager.chatMessages.value.isEmpty() &&

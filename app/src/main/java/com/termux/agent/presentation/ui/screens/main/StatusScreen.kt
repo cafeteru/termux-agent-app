@@ -105,6 +105,7 @@ import com.termux.agent.presentation.ChatScreen
 import com.termux.agent.presentation.DisconnectedHome
 import com.termux.agent.presentation.DrawerOptionCard
 import com.termux.agent.presentation.FolderIcon
+import com.termux.agent.presentation.ReplaceAgentDialog
 import com.termux.agent.presentation.SshConfigScreenContent
 import com.termux.agent.presentation.WorkspacePickerDialog
 import com.termux.agent.presentation.agentIconForId
@@ -161,6 +162,20 @@ fun StatusScreen(
         mutableStateOf(SshConfigStore.loadWorkspacePath(context))
     }
     var showWorkspacePicker by rememberSaveable { mutableStateOf(false) }
+
+    var pendingReplacement by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val agentBusy = agentState == AgentState.WORKING || agentState == AgentState.WAITING_PERMISSION
+    // Only one agent is open at a time, so ask before closing one that has something in it.
+    val replaceAgent: (() -> Unit) -> Unit = { action ->
+        if (agentBusy || activeConversationId != null || chatMessages.isNotEmpty()) {
+            pendingReplacement = action
+        } else {
+            action()
+        }
+    }
+    val startNewConversation = {
+        replaceAgent { SshSessionManager.startNewSessionAsync(selectedWorkspacePath) }
+    }
 
     LaunchedEffect(Unit) {
         if (SshSessionManager.consumeInitialAutoConnect()) {
@@ -231,31 +246,36 @@ fun StatusScreen(
                     agentSessionsError = agentSessionsError,
                     activeConversationId = activeConversationId,
                     onSelectAgent = { id ->
-                        if (agentState == AgentState.WORKING ||
-                            agentState == AgentState.WAITING_PERMISSION
-                        ) return@DrawerOptionsMenu
-                        SshSessionManager.setActiveAdapterById(id)
-                        SshSessionManager.launchActiveAgentAsync(selectedWorkspacePath)
+                        val launch = {
+                            SshSessionManager.setActiveAdapterById(id)
+                            SshSessionManager.launchActiveAgentAsync(selectedWorkspacePath)
+                        }
+                        if (!id.equals(activeAdapter.id, ignoreCase = true)) {
+                            replaceAgent(launch)
+                        } else if (!agentBusy) {
+                            launch()
+                        }
                         currentScreen = MainScreen.MAIN
                         scope.launch { drawerState.close() }
                     },
                     onNewSession = {
-                        if (agentState == AgentState.WORKING ||
-                            agentState == AgentState.WAITING_PERMISSION
-                        ) return@DrawerOptionsMenu
-                        SshSessionManager.startNewSessionAsync(selectedWorkspacePath)
+                        startNewConversation()
                         currentScreen = MainScreen.MAIN
                         scope.launch { drawerState.close() }
                     },
                     onSelectSession = { session ->
-                        if (agentState == AgentState.WORKING ||
-                            agentState == AgentState.WAITING_PERMISSION
-                        ) return@DrawerOptionsMenu
-                        if (session.workspacePath.isNotBlank()) {
-                            selectedWorkspacePath = session.workspacePath
-                            SshConfigStore.saveWorkspacePath(context, session.workspacePath)
+                        val open = {
+                            if (session.workspacePath.isNotBlank()) {
+                                selectedWorkspacePath = session.workspacePath
+                                SshConfigStore.saveWorkspacePath(context, session.workspacePath)
+                            }
+                            SshSessionManager.openConversationAsync(session)
                         }
-                        SshSessionManager.openConversationAsync(session)
+                        if (session.id != activeConversationId) {
+                            replaceAgent(open)
+                        } else if (!agentBusy) {
+                            open()
+                        }
                         currentScreen = MainScreen.MAIN
                         scope.launch { drawerState.close() }
                     },
@@ -514,9 +534,7 @@ fun StatusScreen(
                                                 text = { Text("Nueva conversación") },
                                                 onClick = {
                                                     agentMenuExpanded = false
-                                                    SshSessionManager.startNewSessionAsync(
-                                                        selectedWorkspacePath
-                                                    )
+                                                    startNewConversation()
                                                 }
                                             )
                                         }
@@ -533,7 +551,7 @@ fun StatusScreen(
                                             text = { Text("Limpiar chat") },
                                             onClick = {
                                                 agentMenuExpanded = false
-                                                SshSessionManager.clearChatAsync()
+                                                replaceAgent { SshSessionManager.clearChatAsync() }
                                             }
                                         )
                                     }
@@ -574,16 +592,14 @@ fun StatusScreen(
                                 )
                             },
                             onClearChat = {
-                                SshSessionManager.clearChatAsync()
+                                replaceAgent { SshSessionManager.clearChatAsync() }
                             },
                             activeConversationId = activeConversationId,
                             activeConversationTitle = activeConversationTitle,
                             onOpenSessions = {
                                 scope.launch { drawerState.open() }
                             },
-                            onNewSession = {
-                                SshSessionManager.startNewSessionAsync(selectedWorkspacePath)
-                            },
+                            onNewSession = startNewConversation,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
@@ -598,6 +614,19 @@ fun StatusScreen(
                 }
             }
         }
+    }
+
+    pendingReplacement?.let { replace ->
+        ReplaceAgentDialog(
+            agentName = activeAdapter.name,
+            conversationTitle = activeConversationTitle,
+            busy = agentBusy,
+            onConfirm = {
+                pendingReplacement = null
+                replace()
+            },
+            onDismiss = { pendingReplacement = null }
+        )
     }
 
     if (showWorkspacePicker && sessionState is ConnectionConnected) {

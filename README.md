@@ -28,6 +28,7 @@ layer does not branch on agent IDs.
   public-key content, contextual connection status, and action footer.
 - Session management grouped by workspace, including new sessions and
   resuming saved `agy` or `copilot` conversations.
+- One agent open at a time: the app asks before closing it to start another.
 - Chat restoration from each CLI's local transcript or session store.
 - High-priority notifications for permission requests and completed turns.
 - Direct **Allow** / **Deny** notification actions.
