@@ -99,7 +99,7 @@ def run_self_tests() -> None:
             "toolCall": {
                 "name": "run_command",
                 "args": {
-                    "CommandLine": "python3 .github/skills/github-pr-creator/scripts/create_pr.py --title x --dry-run"
+                    "CommandLine": "python3 .agents/skills/github-pr-creator/scripts/create_pr.py --title x --dry-run"
                 },
             },
             "lastUserInput": "crea el menu de ssh",
@@ -111,7 +111,7 @@ def run_self_tests() -> None:
             "toolCall": {
                 "name": "run_command",
                 "args": {
-                    "CommandLine": "python3 .github/skills/github-pr-creator/scripts/create_pr.py --title x"
+                    "CommandLine": "python3 .agents/skills/github-pr-creator/scripts/create_pr.py --title x"
                 },
             },
             "lastUserInput": "crea el menu de ssh",
@@ -135,7 +135,7 @@ def run_self_tests() -> None:
             "toolCall": {
                 "name": "run_command",
                 "args": {
-                    "CommandLine": "python3 .github/skills/github-pr-creator/scripts/create_pr.py --title x"
+                    "CommandLine": "python3 .agents/skills/github-pr-creator/scripts/create_pr.py --title x"
                 },
             },
             "lastUserInput": "crea el PR para esta rama",
@@ -167,7 +167,7 @@ def run_self_tests() -> None:
                 "toolCall": {
                     "name": "run_command",
                     "args": {
-                        "CommandLine": "python3 .github/skills/github-pr-creator/scripts/create_pr.py --title x"
+                        "CommandLine": "python3 .agents/skills/github-pr-creator/scripts/create_pr.py --title x"
                     },
                 },
                 "lastUserInput": prompt,
@@ -186,7 +186,7 @@ def run_self_tests() -> None:
                 "toolCall": {
                     "name": "run_command",
                     "args": {
-                        "CommandLine": "python3 .github/skills/github-pr-creator/scripts/create_pr.py --title x"
+                        "CommandLine": "python3 .agents/skills/github-pr-creator/scripts/create_pr.py --title x"
                     },
                 },
                 "lastUserInput": prompt,

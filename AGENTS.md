@@ -66,7 +66,7 @@ For the current contract and agent-specific behavior, use:
    - **Why**
    - **How It Was Tested**
    - **Follow-Up & Rollout**
-4. Push the branch before running `.github/skills/github-pr-creator/scripts/create_pr.py`.
+4. Push the branch before running `.agents/skills/github-pr-creator/scripts/create_pr.py`.
 5. Check conflicts with the target branch, and assign the pull request to `cafeteru`.
 6. Never create a pull request or merge automatically after implementing a change.
 7. Never merge a pull request without explicit user approval.
@@ -84,6 +84,8 @@ For the current contract and agent-specific behavior, use:
    branches, verify the worktree owner and preserve unrelated uncommitted work.
 
 The repository hooks in `.agents/hooks.json` enforce the pull-request and merge guardrails.
+
+Shared skills live in `.agents/skills/`. Each has a short pointer in `.claude/skills/` so Claude Code can discover it; add or edit instructions only in `.agents/skills/`, and add the pointer when creating a skill.
 
 ## Verification
 
