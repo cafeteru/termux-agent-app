@@ -77,7 +77,7 @@ internal fun SshConfigMenuCard(
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
         )
     ) {
         Column(
@@ -186,7 +186,7 @@ internal fun SshConfigScreenContent(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Target: ${config.host}:${portText.ifBlank { config.port.toString() }}",
+                text = "Destino: ${config.host}:${portText.ifBlank { config.port.toString() }}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -222,8 +222,7 @@ internal fun SshConfigScreenContent(
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            tonalElevation = 3.dp,
-            color = MaterialTheme.colorScheme.surface
+            color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             Column(
                 modifier = Modifier
@@ -293,7 +292,7 @@ internal fun SshConfigScreenContent(
                     Button(
                         onClick = onSaveAndConnect,
                         enabled = sessionState !is ConnectionChecking,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1.4f)
                     ) {
                         Text("Guardar y Conectar")
                     }

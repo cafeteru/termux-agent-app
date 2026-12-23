@@ -339,4 +339,39 @@ class AgyAdapterTest {
         "status -sb' (Persist to settings.json)",
         "  4. No, cancel"
     )
+
+    @Test
+    fun updatePromptDoesNotBorrowTextFromTheTermuxWelcomeMessage() {
+        val screenLines = listOf(
+            "For fixing any repository issues,",
+            "try 'termux-change-repo' command.",
+            "~ $ cd \"/data/data/com.termux/files/home/app\" && agy --conversation abc",
+            "[agy-termux] A new update (v1.6.3) is available!",
+            "[agy-termux] Would you like to update now? [Y/n]:"
+        )
+
+        val perm = adapter.onScreenUpdated(screenLines, idleMs = 100) as AdapterPermissionRequired
+
+        assertEquals(AdapterPermissionRequired.TERMINAL_QUESTION_TOOL, perm.tool)
+        assertEquals(
+            "[agy-termux] A new update (v1.6.3) is available!\n" +
+                "[agy-termux] Would you like to update now? [Y/n]:",
+            perm.command
+        )
+    }
+
+    @Test
+    fun answeredQuestionIsNotAskedAgainWhenItsReplyIsEchoed() {
+        val notice = "[agy-termux] A new update (v1.6.3) is available!"
+        val question = "[agy-termux] Would you like to update now? [Y/n]:"
+        adapter.onScreenUpdated(listOf(notice, question), idleMs = 100)
+        adapter.resolvePermission(ByteArrayOutputStream(), allow = true)
+
+        val echoed = adapter.onScreenUpdated(listOf(notice, "$question y"), idleMs = 100)
+        val updating = adapter.onScreenUpdated(listOf("$question y", "Downloading..."), idleMs = 100)
+
+        assertNull(echoed)
+        assertNull(updating)
+        assertEquals(AgentState.WORKING, adapter.currentState)
+    }
 }

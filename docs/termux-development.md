@@ -7,7 +7,7 @@ This guide covers the maintainer's local Termux setup. General build and test co
 Termux provides:
 
 - `gradle` 9.9.1
-- `openjdk-21`
+- `openjdk-25`
 - Native ARM64 `aapt2` at `/data/data/com.termux/files/usr/bin/aapt2`
 - Android SDK at `/data/data/com.termux/files/home/android-sdk`
 

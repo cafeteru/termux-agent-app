@@ -94,6 +94,7 @@ The repository hooks in `.agents/hooks.json` enforce the pull-request and merge 
   for Kotlin changes. This command must finish with `BUILD SUCCESSFUL` and no Kotlin
   deprecation or warning output.
 - Run the narrowest relevant tests before expanding to the full suite.
+- Build with JDK 25. `./gradlew verifyCoverage` enforces 80% line coverage outside `presentation` and `infrastructure/android`.
 - Keep unit tests platform-neutral. Tests for Termux shell commands must detect the required runtime capability and skip with a clear reason when unavailable; do not assert host-specific `sh`, Python, path, or symlink behavior.
 - For Android features or fixes, follow the Termux build and on-device verification steps in [docs/termux-development.md](docs/termux-development.md).
 - For Compose changes, update focused UI tests for moved controls and verify narrow-screen, IME, dark-theme, and drawer states.

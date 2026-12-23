@@ -1,13 +1,13 @@
 package com.termux.agent.presentation.ui.screens.main
 
 import com.termux.agent.infrastructure.ssh.ConnectionConnected
-import com.termux.agent.infrastructure.ssh.ConnectionError
 import com.termux.agent.infrastructure.ssh.ConnectionDisconnected
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,8 +26,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -102,8 +100,9 @@ import com.termux.agent.infrastructure.ssh.SshConfigStore
 import com.termux.agent.infrastructure.ssh.SshKeyManager
 import com.termux.agent.infrastructure.ssh.SshSessionManager
 import com.termux.agent.presentation.ChatBubbleIcon
+import com.termux.agent.presentation.BrandMark
 import com.termux.agent.presentation.ChatScreen
-import com.termux.agent.presentation.ConnectionStatusBanner
+import com.termux.agent.presentation.DisconnectedHome
 import com.termux.agent.presentation.DrawerOptionCard
 import com.termux.agent.presentation.FolderIcon
 import com.termux.agent.presentation.SshConfigScreenContent
@@ -401,6 +400,7 @@ fun StatusScreen(
                                 contentDescription = "Abrir menú"
                             )
                         }
+                        BrandMark(size = 32.dp)
                         Text(
                             text = "Termux Agent",
                             style = MaterialTheme.typography.titleLarge,
@@ -426,7 +426,7 @@ fun StatusScreen(
                     if (sessionState is ConnectionConnected) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.surface
+                            color = MaterialTheme.colorScheme.surfaceContainerLow
                         ) {
                             Row(
                                 modifier = Modifier
@@ -441,8 +441,14 @@ fun StatusScreen(
                                         activeAdapter.id
                                     ),
                                     contentDescription = activeAdapter.name,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .background(
+                                            MaterialTheme.colorScheme.tertiaryContainer,
+                                            MaterialTheme.shapes.small
+                                        )
+                                        .padding(6.dp)
                                 )
                                 Column(
                                     modifier = Modifier
@@ -465,7 +471,12 @@ fun StatusScreen(
                                             AgentState.COMPLETED -> "Completado"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = when (agentState) {
+                                            AgentState.WORKING -> MaterialTheme.colorScheme.secondary
+                                            AgentState.WAITING_PERMISSION -> MaterialTheme.colorScheme.error
+                                            AgentState.IDLE,
+                                            AgentState.COMPLETED -> MaterialTheme.colorScheme.primary
+                                        }
                                     )
                                 }
                                 IconButton(
@@ -578,54 +589,11 @@ fun StatusScreen(
                                 .weight(1f)
                         )
                     } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            ConnectionStatusBanner(
-                                state = sessionState
-                            )
-
-                            if (sessionState is ConnectionError || sessionState is ConnectionDisconnected) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Button(
-                                        onClick = { AgentForegroundService.connect(context) },
-                                        modifier = Modifier.fillMaxWidth(0.72f)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (sessionState is ConnectionDisconnected) {
-                                                Icons.Default.PlayArrow
-                                            } else {
-                                                Icons.Default.Refresh
-                                            },
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(if (sessionState is ConnectionDisconnected) "Conectar" else "Reintentar")
-                                    }
-                                    TextButton(
-                                        onClick = { currentScreen = MainScreen.CONFIG }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Settings,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Configurar SSH")
-                                    }
-                                }
-                            }
-                        }
+                        DisconnectedHome(
+                            state = sessionState,
+                            onConnect = { AgentForegroundService.connect(context) },
+                            onConfigure = { currentScreen = MainScreen.CONFIG }
+                        )
                     }
                 }
             }
@@ -681,7 +649,12 @@ private fun DrawerOptionsMenu(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            BrandMark(size = 40.dp)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp)
+            ) {
                 Text(
                     text = "Menú de opciones",
                     style = MaterialTheme.typography.titleLarge,

@@ -1,11 +1,18 @@
 plugins {
     id("com.android.application")
+    id("jacoco")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
     namespace = "com.termux.agent"
     compileSdk = 35
+
+    buildTypes {
+        getByName("debug") {
+            enableUnitTestCoverage = true
+        }
+    }
 
     defaultConfig {
         applicationId = "com.termux.agent"
@@ -16,8 +23,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_25
+        targetCompatibility = JavaVersion.VERSION_25
     }
 
     buildFeatures {
@@ -67,6 +74,49 @@ tasks.withType<Test>().configureEach {
         showExceptions = true
         showCauses = true
         showStackTraces = true
+    }
+}
+
+jacoco {
+    toolVersion = "0.8.16"
+}
+
+val coverageClasses = fileTree(
+    layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes")
+) {
+    exclude(
+        "com/termux/agent/presentation/**",
+        "com/termux/agent/infrastructure/android/**"
+    )
+}
+val coverageData = files(
+    layout.buildDirectory.file("outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec"),
+    layout.buildDirectory.file("jacoco/testDebugE2E.exec")
+)
+
+tasks.register<JacocoReport>("jacocoTestReport") {
+    dependsOn("testDebugUnitTest", "testDebugE2E")
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+    sourceDirectories.setFrom(files("src/main/java"))
+    classDirectories.setFrom(coverageClasses)
+    executionData.setFrom(coverageData)
+}
+
+tasks.register<JacocoCoverageVerification>("verifyCoverage") {
+    dependsOn("jacocoTestReport")
+    classDirectories.setFrom(coverageClasses)
+    executionData.setFrom(coverageData)
+    violationRules {
+        rule {
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = "0.80".toBigDecimal()
+            }
+        }
     }
 }
 

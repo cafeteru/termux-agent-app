@@ -187,7 +187,7 @@ Android lifecycle, and UI consume the shared `AgentAdapter` port.
 
 Requirements:
 
-- JDK 21+ (JDK 21 in CI/Termux or JDK 25 bundled with Android Studio)
+- JDK 25 (CI, Termux `openjdk-25`, or the JDK bundled with Android Studio)
 - Android SDK platform 35
 - Gradle 9.6.0 (included via `./gradlew` / `.\gradlew.bat`) with Android Gradle Plugin 9.5.2
 
@@ -241,6 +241,13 @@ Run the fast unit tests with:
 
 ```bash
 ./gradlew testDebugUnitTest --no-daemon
+```
+
+Run every test with the JaCoCo report and the 80% line coverage gate (Compose
+UI and Android service glue are excluded from the measurement):
+
+```bash
+./gradlew verifyCoverage --no-daemon
 ```
 
 Run slower SSH/Compose/Robolectric E2E tests separately:
