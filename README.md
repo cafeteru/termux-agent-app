@@ -45,7 +45,8 @@ Termux must provide:
    - [Claude Code](https://code.claude.com/docs). Anthropic ships no Android
      build, so it needs a community setup that leaves a `claude` command in the
      Termux shell. Installs inside `proot-distro` are not supported, because the
-     app reads `~/.claude` from the Termux home.
+     app reads `~/.claude` from the Termux home. The empty Claude chat shows the
+     install commands under "¿No tienes Claude Code?".
 2. OpenSSH:
 
    ```bash
