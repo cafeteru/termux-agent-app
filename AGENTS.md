@@ -4,6 +4,7 @@
 
 - Read [README.md](README.md) for the current architecture, project layout, build commands, and test coverage.
 - Follow [docs/termux-development.md](docs/termux-development.md) for Termux-specific builds and on-device testing.
+- Follow [docs/windows-development.md](docs/windows-development.md) when developing on Windows.
 - Inspect the code before editing. The repository must remain the source of truth when this document differs from implementation.
 
 ## Kotlin Source Structure
@@ -99,6 +100,7 @@ Shared skills live in `.agents/skills/`. Each has a short pointer in `.claude/sk
 - Build with JDK 25. `./gradlew verifyCoverage` enforces 80% line coverage outside `presentation` and `infrastructure/android`.
 - Keep unit tests platform-neutral. Tests for Termux shell commands must detect the required runtime capability and skip with a clear reason when unavailable; do not assert host-specific `sh`, Python, path, or symlink behavior.
 - For Android features or fixes, follow the Termux build and on-device verification steps in [docs/termux-development.md](docs/termux-development.md).
+- When developing on Windows, always verify app changes on a device with `adb`, not only with tests and a build: follow the `android-device-testing` skill and check the affected screen (with the keyboard open for input changes). If no device is connected, say so in the report.
 - For Compose changes, update focused UI tests for moved controls and verify narrow-screen, IME, dark-theme, and drawer states.
 - Keep `versionName = "0.0.1"` and `versionCode = 1` until the initial functional MVP is ready.
 

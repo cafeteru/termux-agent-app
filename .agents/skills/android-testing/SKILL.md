@@ -42,3 +42,7 @@ A `Dispatchers.Main` test dispatcher and a bare `runTest` use **separate schedul
 - Inside `waitUntil`, return a Boolean (`isDisplayed()`); a throwing `assert*` fails on the first poll.
 - `mainClock.advanceTimeBy(ms)` rounds up to a 16 ms frame; pass `ignoreFrameDuration = true` when the exact time matters.
 - For animations, set `mainClock.autoAdvance = false` **before** `setContent`, then call `advanceTimeByFrame()` and `advanceTimeBy(...)`.
+
+## On device
+
+Green tests and a build are not enough for app changes: when developing on Windows, verify them on the phone with the `android-device-testing` skill.
