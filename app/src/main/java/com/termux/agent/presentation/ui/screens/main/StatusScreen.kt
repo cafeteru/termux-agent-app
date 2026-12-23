@@ -738,21 +738,13 @@ private fun DrawerOptionsMenu(
                     },
                     label = {
                         Text(
-                            text = if (adapter.id.equals(
-                                    "copilot",
-                                    ignoreCase = true
-                                )
-                            ) "Copilot" else "Antigravity",
+                            text = adapter.displayName,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     },
                     modifier = Modifier.testTag(
-                        if (adapter.id.equals("agy", ignoreCase = true)) {
-                            "drawer_option_antigravity"
-                        } else {
-                            "drawer_option_copilot"
-                        }
+                        "drawer_option_${adapter.displayName.lowercase()}"
                     )
                 )
             }

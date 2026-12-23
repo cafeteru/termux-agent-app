@@ -146,6 +146,7 @@ class MainActivityE2ETest {
                 composeRule.waitForIdle()
                 composeRule.onNodeWithText("Antigravity").assertIsDisplayed()
                 composeRule.onNodeWithText("Copilot").assertIsDisplayed()
+                composeRule.onNodeWithText("Claude").assertIsDisplayed()
                 composeRule.onNodeWithTag("drawer_options_divider").assertIsDisplayed()
                 composeRule.onNodeWithText("Configuración").assertIsDisplayed()
                 composeRule.onNodeWithTag("drawer_option_copilot").performSemanticsAction(SemanticsActions.OnClick)
@@ -557,6 +558,7 @@ class MainActivityE2ETest {
             composeRule.onNodeWithText("Menú de opciones").assertIsDisplayed()
             composeRule.onNodeWithText("Antigravity").assertIsDisplayed()
             composeRule.onNodeWithText("Copilot").assertIsDisplayed()
+                composeRule.onNodeWithText("Claude").assertIsDisplayed()
             composeRule.onNodeWithTag("drawer_options_divider").assertIsDisplayed()
             composeRule.onNodeWithText("Configuración").assertIsDisplayed()
 

@@ -1,15 +1,15 @@
 # termux-agent-app
 
 Native Android client for running CLI AI agents inside Termux from a touch-friendly
-**Chat** interface. The app supports **Google Antigravity CLI (`agy`)**
-and **GitHub Copilot CLI (`copilot`)**.
+**Chat** interface. The app supports **Google Antigravity CLI (`agy`)**,
+**GitHub Copilot CLI (`copilot`)** and **Claude Code (`claude`)**.
 
 The APK connects to Termux through its standard OpenSSH server. It does not patch
-either CLI, install a Termux daemon, or require a bridge outside the Android app.
+any CLI, install a Termux daemon, or require a bridge outside the Android app.
 
 The agent integration follows a hexagonal boundary: Android UI, services, and SSH
-transport consume the `AgentAdapter` port. `AgyAdapter` and `CopilotAdapter` are
-strategies that own agent-specific launch, session discovery, transcript parsing,
+transport consume the `AgentAdapter` port. `AgyAdapter`, `CopilotAdapter` and
+`ClaudeAdapter` are strategies that own agent-specific launch, session discovery, transcript parsing,
 screen detection, prompt delivery, and permission resolution. The orchestration
 layer does not branch on agent IDs.
 
@@ -18,7 +18,7 @@ layer does not branch on agent IDs.
 - Persistent SSH PTY connection to `127.0.0.1:8022` through an Android
   `ForegroundService`.
 - Password and generated SSH public-key authentication.
-- Agent selector for `agy` and `copilot`.
+- Agent selector for `agy`, `copilot` and `claude`.
 - Workspace browser that launches the selected agent in a project directory.
 - Native Chat view with Markdown, tool-call details, and permission cards.
 - Compact navigation drawer with segmented agent selection, workspace/session
@@ -27,7 +27,7 @@ layer does not branch on agent IDs.
 - SSH configuration with segmented password/public-key authentication, bounded
   public-key content, contextual connection status, and action footer.
 - Session management grouped by workspace, including new sessions and
-  resuming saved `agy` or `copilot` conversations.
+  resuming saved `agy`, `copilot` or `claude` conversations.
 - One agent open at a time: the app asks before closing it to start another.
 - Chat restoration from each CLI's local transcript or session store.
 - High-priority notifications for permission requests and completed turns.
@@ -42,6 +42,10 @@ Termux must provide:
 1. At least one supported agent:
    - [GitHub Copilot CLI on Termux](https://github.com/cafeteru/copilot-termux)
    - [Google Antigravity CLI on Termux](https://github.com/wallentx/antigravity-cli-termux)
+   - [Claude Code](https://code.claude.com/docs). Anthropic ships no Android
+     build, so it needs a community setup that leaves a `claude` command in the
+     Termux shell. Installs inside `proot-distro` are not supported, because the
+     app reads `~/.claude` from the Termux home.
 2. OpenSSH:
 
    ```bash
@@ -55,7 +59,8 @@ app connects.
 
 Python 3 is optional but recommended in Termux. When available, session
 discovery and chat restoration read the agents' SQLite databases read-only and
-fall back to their JSONL state files when needed.
+fall back to their JSONL state files when needed. Claude Code chat restoration
+requires Python 3.
 
 ## First Connection
 
@@ -66,7 +71,7 @@ fall back to their JSONL state files when needed.
 4. For key authentication, copy the generated setup command from the app and
    run it in Termux.
 5. Save and connect.
-6. Select a workspace, choose `agy` or `copilot`, then launch the agent.
+6. Select a workspace, choose `agy`, `copilot` or `claude`, then launch the agent.
 
 The app stores its SSH configuration in private Android preferences. App backup
 is disabled; reinstalling the app creates a new generated SSH key.
@@ -78,6 +83,7 @@ flowchart LR
     subgraph Termux ["Termux on the same Android device"]
         SSH["OpenSSH (127.0.0.1:8022)"] --> AGY["agy CLI"]
         SSH --> COP["copilot CLI"]
+        SSH --> CLA["claude CLI"]
         SSH --> STATE["Agent session files and read-only SQLite databases"]
     end
 
@@ -85,7 +91,7 @@ flowchart LR
         SERVICE["ForegroundService + JSch SSH client"]
         PTY["Interactive xterm-256color PTY"]
         BUFFER["In-memory 2D terminal buffer"]
-        ADAPTERS["AgyAdapter / CopilotAdapter"]
+        ADAPTERS["AgyAdapter / CopilotAdapter / ClaudeAdapter"]
         SESSIONS["Session browser and transcript parsers"]
         UI["Jetpack Compose Chat"]
         NOTIFY["Android notifications"]
@@ -148,6 +154,7 @@ Adapter-specific launch and resume behavior:
 |---|---|---|---|
 | `AgyAdapter` | `agy` | `agy --conversation <id>` | `~/.gemini/antigravity-cli/.../transcript.jsonl` |
 | `CopilotAdapter` | `copilot` | `copilot --resume=<id>` | `~/.copilot/session-state/.../events.jsonl` or `~/.copilot/session-store.db` |
+| `ClaudeAdapter` | `claude` | `claude --resume <id>` | `~/.claude/projects/<project>/<id>.jsonl` |
 
 Session listing, transcript reads, and workspace browsing use short-lived SSH
 `exec` channels. The interactive agent itself uses one persistent headless PTY
@@ -166,7 +173,7 @@ app/src/main/java/com/termux/agent/
 │   ├── config/               App-wide constants
 │   └── port/                 AgentAdapter port
 ├── infrastructure/
-│   ├── agent/                Agy/Copilot strategies and transcript parsers
+│   ├── agent/                Agy/Copilot/Claude strategies and transcript parsers
 │   ├── ssh/                  SSH PTY, sessions, and workspace discovery
 │   ├── terminal/             Headless 2D VT100 screen buffer
 │   └── android/              Foreground service and notifications
@@ -177,7 +184,7 @@ app/src/main/java/com/termux/agent/
     ├── ChatScreen.kt         Chat UI and quick prompts
     ├── SshConfigScreen.kt    SSH authentication and connection actions
     ├── DrawerOptionCard.kt   Reusable compact drawer card
-    └── AgentIcons.kt         Shared Antigravity/Copilot icons
+    └── AgentIcons.kt         Shared agent icons
 ```
 
 Dependency direction is `presentation -> application/infrastructure -> domain`.
@@ -231,7 +238,7 @@ The test suite covers:
 
 - Headless 2D PTY screen buffering and screen updates.
 - Adapter permission and completion detection.
-- `agy` and `copilot` transcript parsing.
+- `agy`, `copilot` and `claude` transcript parsing.
 - Session discovery and workspace grouping.
 - SSH integration with a local test server.
 - Jetpack Compose UI and notification behavior with Robolectric.
@@ -273,7 +280,7 @@ GitHub Actions runs the unit and UI test suite on pull requests and pushes to
 
 ## Scope
 
-This project treats both CLIs as external interactive processes. Their binaries,
+This project treats every CLI as external interactive processes. Their binaries,
 installation directories, configuration, and lifecycle are not modified by the
 app.
 
