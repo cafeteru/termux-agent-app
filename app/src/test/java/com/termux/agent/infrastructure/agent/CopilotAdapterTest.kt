@@ -258,4 +258,19 @@ class CopilotAdapterTest {
         assertEquals("\r", answerBoxedMenu(allow = true))
         assertEquals("\u001B[B\r", answerBoxedMenu(allow = true, optionIndex = 1))
     }
+
+    @Test
+    fun folderTrustMenuKeepsItsOwnDetection() {
+        val screenLines = listOf(
+            "Do you trust the files in this folder?",
+            "❯ 1. Yes",
+            "  2. Yes, and remember this folder for future sessions",
+            "  3. No (Esc)",
+            "↑/↓ to navigate · enter to select · esc to cancel"
+        )
+
+        val perm = CopilotAdapter().onScreenUpdated(screenLines, idleMs = 100) as AdapterPermissionRequired
+
+        assertEquals("workspace", perm.tool)
+    }
 }

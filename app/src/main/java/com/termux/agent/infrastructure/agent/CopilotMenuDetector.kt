@@ -30,6 +30,9 @@ internal fun detectCopilotMenu(screenLines: List<String>): DetectedPermission? {
     if (options.first().startsWith("Yes").not() || options.last().startsWith("No").not()) return null
 
     val header = lines.subList(0, first)
+    // Folder trust has its own detection and wording.
+    if (header.any { it.contains("do you trust", ignoreCase = true) }) return null
+
     val boxEnd = header.indexOfLast { it.startsWith("╰") }
     val boxStart = header.subList(0, maxOf(boxEnd, 0)).indexOfLast { it.startsWith("╭") }
     val command = if (boxStart >= 0) {
