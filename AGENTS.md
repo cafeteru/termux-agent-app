@@ -51,6 +51,12 @@ Keep package dependencies directed inward:
 - Keep presentation responsibilities separated: `MainActivity` initializes the app shell, `ui/navigation/` owns routes, `ui/theme/` owns palettes, and `ui/screens/` owns top-level screens.
 - Reusable Compose components belong in presentation components (`AgentIcons`, `DrawerOptionCard`, `SshConfigScreen`, and related files), not in `MainActivity` or `StatusScreen`.
 
+When adding or changing an adapter:
+
+- Besides the strategy and `AdapterRegistry`, check `CurrentCommandLines`, `AgentSessionBrowser`, `AgentIcons` and the test fake `FakeExecCommand`.
+- **Allow** never widens access ("don't ask again", auto mode), and never assume Enter means yes: a dialog can preselect the refusal.
+- Base screen detection on screens captured from the real CLI, and put them in the tests. Capture them without approving its prompts.
+
 For the current contract and agent-specific behavior, use:
 
 - [README.md](README.md#adapter-flow)

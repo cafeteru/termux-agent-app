@@ -28,6 +28,17 @@ Adapted from `rcosteira79/android-skills` (MIT, see [../THIRD_PARTY_NOTICES.md](
 
 Keep unit tests platform-neutral. Skip with a clear reason when a required Termux capability is missing.
 
+## Fake SSH server
+
+- `FakeExecCommand` must answer every exec command the app sends. An unknown one waits for stdin, and `runExecCommand` does not time out while a command is silent, so E2E tests hang instead of failing.
+- When an adapter adds or changes a remote command, update the fake in the same change.
+- A run that stops making progress: take a thread dump (`jps -l`, then `jstack <pid>` on `GradleWorkerMain`) before rerunning.
+
+## Windows host
+
+- Set `JAVA_HOME` to the JDK 25 bundled with Android Studio (`jbr`).
+- Shell contract tests usually skip here, so a green run says nothing about a changed remote script. Run that script with `sh` against a temporary `HOME` and report it.
+
 ## Selectors
 
 Prefer, in order: text, content description, role or state matchers, and `testTag` only when text is duplicated or unstable.
