@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -692,6 +693,61 @@ class MainActivityE2ETest {
                 }
             } finally {
                 controller.destroy()
+            }
+        }
+    }
+
+    @Test
+    fun drawerListsActiveSessionsSwitchesClosesAndOpensFromNotification() {
+        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                drainStartedServices()
+                assertTrue(connectTestServer(server.port) is ConnectionConnected)
+
+                composeRule.onNodeWithTag("chat_input_field").performTextInput("para agy")
+                composeRule.onNodeWithTag("chat_send_button").performClick()
+                composeRule.waitUntil(timeoutMillis = 10_000) {
+                    Shadows.shadowOf(Looper.getMainLooper()).idle()
+                    SshSessionManager.chatMessages.value.any { it.content == "para agy" }
+                }
+                val agy = SshSessionManager.activeSession.value.id
+                composeRule.onNodeWithTag("chat_input_field").performTextInput("borrador agy")
+
+                composeRule.onNodeWithContentDescription("Abrir menú").performClick()
+                composeRule.onNodeWithTag("drawer_option_copilot").performSemanticsAction(SemanticsActions.OnClick)
+                composeRule.waitForIdle()
+                val copilot = SshSessionManager.activeSession.value.id
+                assertTrue(agy != copilot)
+                composeRule.onNodeWithText("para agy").assertDoesNotExist()
+                composeRule.onNodeWithText("borrador agy").assertDoesNotExist()
+                // Both were launched in the home folder, so they can overwrite each other.
+                composeRule.waitUntil(timeoutMillis = 10_000) {
+                    composeRule.onAllNodesWithTag("shared_folder_warning").fetchSemanticsNodes().isNotEmpty()
+                }
+
+                composeRule.onNodeWithContentDescription("Abrir menú").performClick()
+                composeRule.onNodeWithText("Sesiones activas (2/3)").assertIsDisplayed()
+                composeRule.onNodeWithTag("active_session_$agy").performSemanticsAction(SemanticsActions.OnClick)
+                composeRule.waitForIdle()
+                composeRule.onNodeWithText("para agy").assertIsDisplayed()
+                composeRule.onNodeWithText("borrador agy").assertIsDisplayed()
+
+                // Tapping the notification of a session shows it.
+                scenario.onActivity { activity ->
+                    InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(
+                        activity,
+                        Intent(app, MainActivity::class.java)
+                            .putExtra(AgentForegroundService.EXTRA_SESSION_ID, copilot)
+                    )
+                }
+                composeRule.waitForIdle()
+                assertEquals(copilot, SshSessionManager.activeSession.value.id)
+
+                composeRule.onNodeWithContentDescription("Abrir menú").performClick()
+                composeRule.onNodeWithTag("close_session_$copilot").performSemanticsAction(SemanticsActions.OnClick)
+                composeRule.waitForIdle()
+                assertEquals(listOf(agy), SshSessionManager.sessions.value.map { it.id })
+                composeRule.onNodeWithText("Sesiones activas (1/3)").assertIsDisplayed()
             }
         }
     }

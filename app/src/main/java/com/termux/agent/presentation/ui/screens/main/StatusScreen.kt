@@ -66,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,6 +100,12 @@ import com.termux.agent.infrastructure.ssh.ConnectionState
 import com.termux.agent.infrastructure.ssh.SshConfigStore
 import com.termux.agent.infrastructure.ssh.SshKeyManager
 import com.termux.agent.infrastructure.ssh.SshSessionManager
+import com.termux.agent.domain.model.AdapterPermissionRequired
+import com.termux.agent.presentation.ActiveSessionsSection
+import com.termux.agent.presentation.SessionBanner
+import com.termux.agent.presentation.agentStateLabel
+import com.termux.agent.presentation.otherSessionAwaitsPermission
+import com.termux.agent.presentation.sharedFolderWarning
 import com.termux.agent.presentation.ChatBubbleIcon
 import com.termux.agent.presentation.BrandMark
 import com.termux.agent.presentation.ChatScreen
@@ -147,20 +154,37 @@ fun StatusScreen(
     var currentScreen by rememberSaveable(initialScreen) { mutableStateOf(initialScreen) }
 
     val sessionState by SshSessionManager.connectionState.collectAsState()
-    val activeAdapter by SshSessionManager.activeAdapter.collectAsState()
-    val agentState by SshSessionManager.agentState.collectAsState()
-    val adapterEvent by SshSessionManager.adapterEvent.collectAsState()
-    val chatMessages by SshSessionManager.chatMessages.collectAsState()
-    val agentSessions by SshSessionManager.agentSessions.collectAsState()
-    val agentSessionsLoading by SshSessionManager.agentSessionsLoading.collectAsState()
-    val agentSessionsError by SshSessionManager.agentSessionsError.collectAsState()
-    val activeConversationId by SshSessionManager.activeConversationId.collectAsState()
-    val activeConversationTitle by SshSessionManager.activeConversationTitle.collectAsState()
-    var chatDraft by rememberSaveable { mutableStateOf("") }
+    val sessions by SshSessionManager.sessions.collectAsState()
+    val session by SshSessionManager.activeSession.collectAsState()
+    // Keyed by session so a switch never shows the previous session's values.
+    val activeAdapter by key(session.id) { session.activeAdapter.collectAsState() }
+    val agentState by key(session.id) { session.agentState.collectAsState() }
+    val adapterEvent by key(session.id) { session.adapterEvent.collectAsState() }
+    val chatMessages by key(session.id) { session.chatMessages.collectAsState() }
+    val agentSessions by key(session.id) { session.agentSessions.collectAsState() }
+    val agentSessionsLoading by key(session.id) { session.agentSessionsLoading.collectAsState() }
+    val agentSessionsError by key(session.id) { session.agentSessionsError.collectAsState() }
+    val activeConversationId by key(session.id) { session.activeConversationId.collectAsState() }
+    val activeConversationTitle by key(session.id) { session.activeConversationTitle.collectAsState() }
+    val sessionNotice by key(session.id) { session.notice.collectAsState() }
+    var chatDrafts by rememberSaveable { mutableStateOf(mapOf<String, String>()) }
     var selectedWorkspacePath by rememberSaveable {
         mutableStateOf(SshConfigStore.loadWorkspacePath(context))
     }
     var showWorkspacePicker by rememberSaveable { mutableStateOf(false) }
+
+    // Each session keeps its own project; show the one of the session on screen.
+    var shownSessionId by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(session.id) {
+        // A recreated screen must not undo a project picked for the session it already showed.
+        if (shownSessionId == session.id) return@LaunchedEffect
+        shownSessionId = session.id
+        val path = session.workspacePath.value
+        if (path.isNotBlank() || session.started.value) {
+            selectedWorkspacePath = path
+            SshConfigStore.saveWorkspacePath(context, path)
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (SshSessionManager.consumeInitialAutoConnect()) {
@@ -168,7 +192,7 @@ fun StatusScreen(
         }
     }
 
-    LaunchedEffect(drawerState.isOpen, sessionState, activeAdapter.id) {
+    LaunchedEffect(drawerState.isOpen, sessionState, session.id, activeAdapter.id) {
         if (drawerState.isOpen &&
             sessionState is ConnectionConnected &&
             activeAdapter.supportsSessions
@@ -231,31 +255,21 @@ fun StatusScreen(
                     agentSessionsError = agentSessionsError,
                     activeConversationId = activeConversationId,
                     onSelectAgent = { id ->
-                        if (agentState == AgentState.WORKING ||
-                            agentState == AgentState.WAITING_PERMISSION
-                        ) return@DrawerOptionsMenu
-                        SshSessionManager.setActiveAdapterById(id)
-                        SshSessionManager.launchActiveAgentAsync(selectedWorkspacePath)
+                        SshSessionManager.selectAgent(id, selectedWorkspacePath)
                         currentScreen = MainScreen.MAIN
                         scope.launch { drawerState.close() }
                     },
                     onNewSession = {
-                        if (agentState == AgentState.WORKING ||
-                            agentState == AgentState.WAITING_PERMISSION
-                        ) return@DrawerOptionsMenu
-                        SshSessionManager.startNewSessionAsync(selectedWorkspacePath)
+                        SshSessionManager.newConversation(selectedWorkspacePath)
                         currentScreen = MainScreen.MAIN
                         scope.launch { drawerState.close() }
                     },
-                    onSelectSession = { session ->
-                        if (agentState == AgentState.WORKING ||
-                            agentState == AgentState.WAITING_PERMISSION
-                        ) return@DrawerOptionsMenu
-                        if (session.workspacePath.isNotBlank()) {
-                            selectedWorkspacePath = session.workspacePath
-                            SshConfigStore.saveWorkspacePath(context, session.workspacePath)
+                    onSelectSession = { summary ->
+                        if (summary.workspacePath.isNotBlank()) {
+                            selectedWorkspacePath = summary.workspacePath
+                            SshConfigStore.saveWorkspacePath(context, summary.workspacePath)
                         }
-                        SshSessionManager.openConversationAsync(session)
+                        SshSessionManager.openSavedConversation(summary)
                         currentScreen = MainScreen.MAIN
                         scope.launch { drawerState.close() }
                     },
@@ -268,6 +282,18 @@ fun StatusScreen(
                     },
                     onCloseDrawer = {
                         scope.launch { drawerState.close() }
+                    },
+                    activeSessions = {
+                        ActiveSessionsSection(
+                            sessions = sessions,
+                            activeSessionId = session.id,
+                            onSelect = { id ->
+                                SshSessionManager.switchTo(id)
+                                currentScreen = MainScreen.MAIN
+                                scope.launch { drawerState.close() }
+                            },
+                            onClose = SshSessionManager::closeSession
+                        )
                     }
                 )
             }
@@ -464,11 +490,10 @@ fun StatusScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = when (agentState) {
-                                            AgentState.IDLE -> "Listo"
-                                            AgentState.WORKING -> "Trabajando"
-                                            AgentState.WAITING_PERMISSION -> "Esperando permiso"
-                                            AgentState.COMPLETED -> "Completado"
+                                        text = if (otherSessionAwaitsPermission(session, sessions)) {
+                                            "${agentStateLabel(agentState)} · otra sesión espera permiso"
+                                        } else {
+                                            agentStateLabel(agentState)
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = when (agentState) {
@@ -514,7 +539,7 @@ fun StatusScreen(
                                                 text = { Text("Nueva conversación") },
                                                 onClick = {
                                                     agentMenuExpanded = false
-                                                    SshSessionManager.startNewSessionAsync(
+                                                    SshSessionManager.newConversation(
                                                         selectedWorkspacePath
                                                     )
                                                 }
@@ -524,7 +549,7 @@ fun StatusScreen(
                                             text = { Text("Iniciar agente") },
                                             onClick = {
                                                 agentMenuExpanded = false
-                                                SshSessionManager.launchActiveAgentAsync(
+                                                session.launchActiveAgentAsync(
                                                     selectedWorkspacePath
                                                 )
                                             }
@@ -533,7 +558,7 @@ fun StatusScreen(
                                             text = { Text("Limpiar chat") },
                                             onClick = {
                                                 agentMenuExpanded = false
-                                                SshSessionManager.clearChatAsync()
+                                                session.clearChatAsync()
                                             }
                                         )
                                     }
@@ -542,52 +567,67 @@ fun StatusScreen(
                             HorizontalDivider()
                         }
 
-                        ChatScreen(
-                            activeAdapter = activeAdapter,
-                            agentState = agentState,
-                            adapterEvent = adapterEvent,
-                            messages = chatMessages,
-                            selectedWorkspacePath = selectedWorkspacePath,
-                            promptText = chatDraft,
-                            onPromptTextChange = { chatDraft = it },
-                            onOpenWorkspacePicker = {
-                                showWorkspacePicker = true
-                            },
-                            onLaunchAgent = {
-                                SshSessionManager.launchActiveAgentAsync(
-                                    selectedWorkspacePath
-                                )
-                            },
-                            onSendPrompt = { prompt ->
-                                SshSessionManager.sendPromptAsync(
-                                    prompt,
-                                    selectedWorkspacePath
-                                ) { sent ->
-                                    if (sent && chatDraft == prompt) chatDraft = ""
-                                }
-                            },
-                            onResolvePermission = { allow, optionIndex ->
-                                AgentForegroundService.resolvePermission(
-                                    context,
-                                    allow,
-                                    optionIndex
-                                )
-                            },
-                            onClearChat = {
-                                SshSessionManager.clearChatAsync()
-                            },
-                            activeConversationId = activeConversationId,
-                            activeConversationTitle = activeConversationTitle,
-                            onOpenSessions = {
-                                scope.launch { drawerState.open() }
-                            },
-                            onNewSession = {
-                                SshSessionManager.startNewSessionAsync(selectedWorkspacePath)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                        )
+                        sharedFolderWarning(session, sessions)?.let { warning ->
+                            SessionBanner(text = warning, testTag = "shared_folder_warning")
+                        }
+                        sessionNotice?.let { notice ->
+                            SessionBanner(
+                                text = notice,
+                                testTag = "session_notice",
+                                onDismiss = session::dismissNotice
+                            )
+                        }
+
+                        key(session.id) {
+                            ChatScreen(
+                                activeAdapter = activeAdapter,
+                                agentState = agentState,
+                                adapterEvent = adapterEvent,
+                                messages = chatMessages,
+                                selectedWorkspacePath = selectedWorkspacePath,
+                                promptText = chatDrafts[session.id].orEmpty(),
+                                onPromptTextChange = { chatDrafts = chatDrafts + (session.id to it) },
+                                onOpenWorkspacePicker = {
+                                    showWorkspacePicker = true
+                                },
+                                onLaunchAgent = {
+                                    session.launchActiveAgentAsync(selectedWorkspacePath)
+                                },
+                                onSendPrompt = { prompt ->
+                                    session.sendPromptAsync(
+                                        prompt,
+                                        selectedWorkspacePath
+                                    ) { sent ->
+                                        if (sent && chatDrafts[session.id] == prompt) {
+                                            chatDrafts = chatDrafts - session.id
+                                        }
+                                    }
+                                },
+                                onResolvePermission = { allow, optionIndex ->
+                                    AgentForegroundService.resolvePermission(
+                                        context,
+                                        allow,
+                                        optionIndex,
+                                        session.id,
+                                        (adapterEvent as? AdapterPermissionRequired)?.id
+                                    )
+                                },
+                                onClearChat = {
+                                    session.clearChatAsync()
+                                },
+                                activeConversationId = activeConversationId,
+                                activeConversationTitle = activeConversationTitle,
+                                onOpenSessions = {
+                                    scope.launch { drawerState.open() }
+                                },
+                                onNewSession = {
+                                    SshSessionManager.newConversation(selectedWorkspacePath)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            )
+                        }
                     } else {
                         DisconnectedHome(
                             state = sessionState,
@@ -635,6 +675,7 @@ private fun DrawerOptionsMenu(
     onRefreshSessions: () -> Unit,
     onSelectConfig: () -> Unit,
     onCloseDrawer: () -> Unit,
+    activeSessions: @Composable () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -730,6 +771,12 @@ private fun DrawerOptionsMenu(
         }
 
         HorizontalDivider(modifier = Modifier.testTag("drawer_options_divider"))
+
+        if (isConnected) {
+            activeSessions()
+
+            HorizontalDivider()
+        }
 
         if (isConnected && AdapterRegistry.findAdapter(activeAgentId)?.supportsSessions == true) {
             AgentSessionsSection(

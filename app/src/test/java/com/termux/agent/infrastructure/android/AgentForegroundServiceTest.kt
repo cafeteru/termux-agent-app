@@ -6,6 +6,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.termux.agent.application.port.AgentAdapter
 import com.termux.agent.domain.model.AdapterEvent
@@ -45,6 +46,8 @@ class AgentForegroundServiceTest {
     fun tearDown() {
         SshSessionManager.disconnect()
     }
+
+    private fun sessionTag(): String = SshSessionManager.activeSession.value.id
 
     @Test
     fun ensuresBothNotificationChannelsCreatedOnStart() {
@@ -109,7 +112,7 @@ class AgentForegroundServiceTest {
         SshSessionManager.emitAdapterEventForTesting(permissionEvent)
 
         val notification =
-            shadowManager.getNotification(AgentForegroundService.NOTIFICATION_ID_PERMISSION)
+            shadowManager.getNotification(sessionTag(), AgentForegroundService.NOTIFICATION_ID_PERMISSION)
         assertNotNull("Permission notification should be posted", notification)
 
         val title =
@@ -145,7 +148,7 @@ class AgentForegroundServiceTest {
         SshSessionManager.emitAdapterEventForTesting(turnCompletedEvent)
 
         val notification =
-            shadowManager.getNotification(AgentForegroundService.NOTIFICATION_ID_COMPLETED)
+            shadowManager.getNotification(sessionTag(), AgentForegroundService.NOTIFICATION_ID_COMPLETED)
         assertNotNull("Completion notification should be posted", notification)
 
         val title =
@@ -204,7 +207,7 @@ class AgentForegroundServiceTest {
             command = "git push"
         )
         SshSessionManager.emitAdapterEventForTesting(permissionEvent)
-        assertNotNull(shadowManager.getNotification(AgentForegroundService.NOTIFICATION_ID_PERMISSION))
+        assertNotNull(shadowManager.getNotification(sessionTag(), AgentForegroundService.NOTIFICATION_ID_PERMISSION))
 
         // Trigger resolve permission action
         val permIntent = Intent(app, AgentForegroundService::class.java).apply {
@@ -213,7 +216,31 @@ class AgentForegroundServiceTest {
         }
         serviceController.get().onStartCommand(permIntent, 0, 1)
 
-        assertNull(shadowManager.getNotification(AgentForegroundService.NOTIFICATION_ID_PERMISSION))
+        assertNull(shadowManager.getNotification(sessionTag(), AgentForegroundService.NOTIFICATION_ID_PERMISSION))
+
+        serviceController.destroy()
+    }
+
+    @Test
+    fun eachSessionHasItsOwnNotificationAndClosingItRemovesIt() {
+        val serviceController = Robolectric.buildService(AgentForegroundService::class.java)
+        serviceController.create()
+        serviceController.get().onStartCommand(
+            Intent(app, AgentForegroundService::class.java).apply { action = "START_OBSERVING" }, 0, 1
+        )
+        val shadowManager = Shadows.shadowOf(notificationManager)
+
+        val session = sessionTag()
+        SshSessionManager.emitAdapterEventForTesting(AdapterTurnCompleted(summary = "Listo"))
+        assertNotNull(shadowManager.getNotification(session, AgentForegroundService.NOTIFICATION_ID_COMPLETED))
+
+        SshSessionManager.closeSession(session)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertNull(shadowManager.getNotification(session, AgentForegroundService.NOTIFICATION_ID_COMPLETED))
+
+        SshSessionManager.emitAdapterEventForTesting(AdapterTurnCompleted(summary = "Otra"))
+        assertTrue(session != sessionTag())
+        assertNotNull(shadowManager.getNotification(sessionTag(), AgentForegroundService.NOTIFICATION_ID_COMPLETED))
 
         serviceController.destroy()
     }
@@ -231,8 +258,8 @@ class AgentForegroundServiceTest {
         serviceController.get().onStartCommand(disconnectIntent, 0, 1)
 
         assertNull(shadowManager.getNotification(AgentForegroundService.NOTIFICATION_ID))
-        assertNull(shadowManager.getNotification(AgentForegroundService.NOTIFICATION_ID_PERMISSION))
-        assertNull(shadowManager.getNotification(AgentForegroundService.NOTIFICATION_ID_COMPLETED))
+        assertNull(shadowManager.getNotification(sessionTag(), AgentForegroundService.NOTIFICATION_ID_PERMISSION))
+        assertNull(shadowManager.getNotification(sessionTag(), AgentForegroundService.NOTIFICATION_ID_COMPLETED))
 
         serviceController.destroy()
     }

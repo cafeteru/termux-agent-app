@@ -15,6 +15,7 @@ internal class FakePtyCommand(
     private val rawBytes: ByteArrayOutputStream
 ) : Command {
     private val outputLock = Any()
+    private val ownBytes = ByteArrayOutputStream()
     private var input: InputStream? = null
     private var output: OutputStream? = null
     private var exitCallback: ExitCallback? = null
@@ -33,6 +34,10 @@ internal class FakePtyCommand(
 
     override fun setExitCallback(callback: ExitCallback?) {
         exitCallback = callback
+    }
+
+    fun receivedString(): String = synchronized(ownBytes) {
+        ownBytes.toString(Charsets.UTF_8.name())
     }
 
     fun sendOutput(text: String) {
@@ -68,6 +73,7 @@ internal class FakePtyCommand(
                     val b = inp.read()
                     if (b < 0) break
                     synchronized(rawBytes) { rawBytes.write(b) }
+                    synchronized(ownBytes) { ownBytes.write(b) }
 
                     when (b) {
                         '\r'.code -> {
