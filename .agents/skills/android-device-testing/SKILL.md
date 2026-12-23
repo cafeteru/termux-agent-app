@@ -26,6 +26,9 @@ ADB="$ANDROID_HOME/platform-tools/adb.exe"
 
 If no device is listed, say so; a green build is not a device check.
 
+If an emulator is running too, `adb` fails with `more than one device/emulator`: pass the
+phone's serial to every command (`"$ADB" -s <serial> ...`).
+
 ## The phone belongs to someone
 
 - Check the focused window before every batch of taps, and stop if it is not this app:

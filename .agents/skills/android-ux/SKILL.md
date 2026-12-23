@@ -7,6 +7,8 @@ description: Use when designing or reviewing screens in this app. Material 3 and
 
 Adapted from `rcosteira79/android-skills` (MIT, see [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)). `AGENTS.md` wins on any conflict.
 
+When developing on Windows, check the affected screens on a device with the `android-device-testing` skill, not only from the source.
+
 Score each category **Pass / Partial / Fail** and fix Partial or Fail findings. When asked only to review, report without editing.
 
 ## Checklist

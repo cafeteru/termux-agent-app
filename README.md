@@ -225,7 +225,9 @@ The host-specific paths belong in git-ignored `local.properties` and user-level
 `~/.gradle/gradle.properties`.
 
 See [docs/termux-development.md](docs/termux-development.md) for the maintainer's
-Termux toolchain and on-device APK workflow.
+Termux toolchain and on-device APK workflow, and
+[docs/windows-development.md](docs/windows-development.md) for building on Windows and
+verifying with `adb`.
 
 ## Tests
 

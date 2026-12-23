@@ -80,6 +80,8 @@ Install it from Android's Files app at **My files > Downloads**.
 
 Termux's `com.termux.app.api.file.FileViewReceiverActivity` and `FileReceiverActivity` components are disabled in the maintainer's Android environment. APK files therefore open directly with `com.google.android.packageinstaller` instead of Termux's file receiver.
 
+When developing on Windows, follow [windows-development.md](windows-development.md) instead.
+
 ## UI Validation
 
 After changes to Compose, SSH configuration, or Chat:

@@ -36,9 +36,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -54,7 +52,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -122,7 +119,6 @@ fun ChatScreen(
             if (messages.isEmpty() && !isWorking && agentState != AgentState.WAITING_PERMISSION) {
                 EmptyChatPlaceholder(
                     agentName = activeAdapter.name,
-                    onPromptSelected = onPromptTextChange,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(24.dp)
@@ -210,7 +206,6 @@ internal val ChatBubbleIcon: ImageVector by lazy {
 @Composable
 private fun EmptyChatPlaceholder(
     agentName: String,
-    onPromptSelected: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -231,41 +226,11 @@ private fun EmptyChatPlaceholder(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = "Elige una acción rápida o escribe un prompt.",
+            text = "Escribe un prompt para empezar.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-        ) {
-            SuggestionChip(
-                onClick = { onPromptSelected("git status") },
-                label = { Text("git status") }
-            )
-            SuggestionChip(
-                onClick = { onPromptSelected("Explicar código") },
-                label = { Text("Explicar código") }
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-        ) {
-            SuggestionChip(
-                onClick = { onPromptSelected("Revisar error") },
-                label = { Text("Revisar error") }
-            )
-            SuggestionChip(
-                onClick = { onPromptSelected("Analizar cambios") },
-                label = { Text("Analizar cambios") }
-            )
-        }
     }
 }
 
@@ -279,7 +244,6 @@ private fun ChatInputBar(
     modifier: Modifier = Modifier
 ) {
     val isWorking = agentState == AgentState.WORKING
-    val clipboard = LocalClipboardManager.current
 
     Surface(
         modifier = modifier,
@@ -287,7 +251,10 @@ private fun ChatInputBar(
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(modifier = Modifier.padding(start = 4.dp, end = 8.dp, bottom = 8.dp)) {
+        Row(
+            modifier = Modifier.padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
             TextField(
                 value = promptText,
                 onValueChange = onTextChange,
@@ -307,49 +274,24 @@ private fun ChatInputBar(
                     unfocusedIndicatorColor = Color.Transparent
                 ),
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .weight(1f)
                     .testTag("chat_input_field")
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            FilledIconButton(
+                onClick = onSubmit,
+                enabled = promptText.isNotBlank() &&
+                    agentState != AgentState.WORKING &&
+                    agentState != AgentState.WAITING_PERMISSION,
+                modifier = Modifier
+                    .padding(bottom = 4.dp)
+                    .size(48.dp)
+                    .testTag("chat_send_button")
             ) {
-                TextButton(onClick = { onTextChange(promptText + "/") }) {
-                    Text("/")
-                }
-                TextButton(onClick = { onTextChange(promptText + "@") }) {
-                    Text("@")
-                }
-                TextButton(
-                    onClick = {
-                        val stdout = clipboard.getText()?.text
-                        if (!stdout.isNullOrBlank()) {
-                            onTextChange(
-                                if (promptText.isBlank()) stdout else "$promptText\n$stdout"
-                            )
-                        }
-                    }
-                ) {
-                    Text("Pegar stdout")
-                }
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                FilledIconButton(
-                    onClick = onSubmit,
-                    enabled = promptText.isNotBlank() &&
-                        agentState != AgentState.WORKING &&
-                        agentState != AgentState.WAITING_PERMISSION,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("chat_send_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Enviar mensaje a $agentName"
-                    )
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = "Enviar mensaje a $agentName"
+                )
             }
         }
     }
