@@ -179,6 +179,48 @@ class SshPtyIntegrationTest {
     }
 
     @Test
+    fun switchingFromARunningAgentLaunchesTheNextOneInAFreshShellBothWays() {
+        FakeSshPtyServer(expectedUser = "termux", expectedPassword = "secret").use { server ->
+            val state = SshSessionManager.connect(
+                isTermuxInstalled = { true },
+                config = SshConfig(
+                    host = "127.0.0.1",
+                    port = server.port,
+                    username = "termux",
+                    authMethod = AuthMethod.PASSWORD,
+                    password = "secret"
+                ),
+                timeoutMs = 5_000
+            )
+            assertTrue(state is ConnectionConnected)
+            awaitCondition(timeoutMs = 5_000) {
+                SshSessionManager.currentScreenTextForTesting().contains(":~$ ")
+            }
+            SshSessionManager.launchActiveAgentAsync()
+            awaitCondition(timeoutMs = 10_000) { server.receivedCommands.contains("agy") }
+
+            listOf("copilot", "agy").forEachIndexed { index, agent ->
+                val shells = server.shellSessionCount.get()
+                val launches = server.receivedCommands.count { it.endsWith(agent) }
+
+                // Same calls, in the same order, as the agent selector in the drawer.
+                SshSessionManager.setActiveAdapterById(agent)
+                SshSessionManager.launchActiveAgentAsync()
+
+                awaitCondition(timeoutMs = 10_000) {
+                    server.receivedCommands.count { it.endsWith(agent) } > launches
+                }
+                assertEquals(shells + 1, server.shellSessionCount.get(), "switch #$index")
+                assertEquals(agent, SshSessionManager.activeAdapter.value.id)
+                assertTrue(SshSessionManager.connectionState.value is ConnectionConnected)
+            }
+            // A single Ctrl+C does not quit either TUI, and writing it from the UI thread
+            // breaks the SSH stream on Android.
+            assertTrue(!server.receivedRawString().contains('\u0003'))
+        }
+    }
+
+    @Test
     fun publicKeyAuthAndRemoteExitTransitionsToError() {
         val (privateKeyPem, publicKeyAuthorized) = SshKeyManager.generateKeyPair()
 

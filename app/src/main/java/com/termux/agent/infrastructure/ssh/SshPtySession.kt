@@ -35,6 +35,7 @@ import kotlin.concurrent.thread
 class SshPtySession {
     private val lock = Any()
     private val ptyWriteLock = Any()
+    private val shellReopenLock = Any()
     private val writeExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "termux-ssh-pty-writer").apply { isDaemon = true }
     }
@@ -196,9 +197,13 @@ class SshPtySession {
         }
     }
 
+    /**
+     * Selects [adapter]. Safe to call from the UI thread: any SSH work runs on the writer thread.
+     */
     fun setActiveAdapter(adapter: AgentAdapter) {
         val switched: Boolean
         val isConnected: Boolean
+        val staleShell: Long
         synchronized(lock) {
             switched = !adapter.id.equals(_activeAdapter.value.id, ignoreCase = true)
             if (switched) {
@@ -214,37 +219,28 @@ class SshPtySession {
                 _agentSessions.value = emptyList()
                 _agentSessionsError.value = null
                 _agentSessionsLoading.value = false
+                adapter.reset()
+                if (shellDirty) {
+                    // Stop reading the previous agent's screen until its shell is replaced.
+                    shellGeneration++
+                    terminalBuffer.clear()
+                    lastOutputTimestamp = 0L
+                }
             }
+            _activeAdapter.value = adapter
+            _agentState.value = adapter.currentState
+            staleShell = shellGeneration
             isConnected = session?.isConnected == true
         }
         if (switched && isConnected) {
-            val stopSent = synchronized(lock) {
-                val output = outputStream?.takeIf { channel?.isConnected == true }
-                val shouldStop = agentProcessRunning || shellDirty
-                if (shouldStop && output != null) {
-                    try {
-                        synchronized(ptyWriteLock) {
-                            output.write(byteArrayOf(0x03))
-                            output.flush()
-                        }
-                        shellDirty = false
-                        agentProcessRunning = false
-                        agentLaunchedAtMs = 0L
-                        agentLaunchOutputSeq = 0L
-                        terminalBuffer.clear()
-                        true
-                    } catch (_: Exception) {
-                        false
-                    }
-                } else true
+            writeExecutor.execute {
+                // A reopened shell starts a monitor that lists the sessions itself.
+                if (shellDirty) {
+                    reopenDirtyShell(staleShell)
+                } else if (adapter.supportsSessions) {
+                    refreshAgentSessions()
+                }
             }
-            if (!stopSent) return
-            Thread.sleep(150)
-        }
-        _activeAdapter.value = adapter
-        _agentState.value = adapter.currentState
-        if (switched && isConnected && adapter.supportsSessions) {
-            refreshAgentSessionsAsync()
         }
     }
 
@@ -409,7 +405,7 @@ class SshPtySession {
         val agentId = adapter.id
         if (!adapter.supportsSessions) return false
 
-        val (sessionGen, convGen, needsReopen) = synchronized(lock) {
+        val (sessionGen, convGen) = synchronized(lock) {
             if (session?.isConnected != true) return false
             val nextConvGen = ++conversationGeneration
             awaitingNewConversation = false
@@ -419,12 +415,12 @@ class SshPtySession {
             _activeConversationId.value = cleanId
             _activeConversationTitle.value = resolvedTitle
             _chatMessages.value = emptyList()
-            Triple(sessionGeneration, nextConvGen, shellDirty)
+            sessionGeneration to nextConvGen
         }
 
         syncTranscriptById(adapter, cleanId, sessionGen, convGen, allowTurnCompletion = false)
 
-        if (needsReopen && !reopenShellChannel()) {
+        if (!reopenDirtyShell()) {
             return false
         }
 
@@ -469,7 +465,7 @@ class SshPtySession {
             emptySet()
         }
 
-        val needsReopen = synchronized(lock) {
+        synchronized(lock) {
             conversationGeneration++
             if (supportsSessions) {
                 val key = agentId.lowercase()
@@ -483,7 +479,6 @@ class SshPtySession {
             _activeConversationId.value = null
             _activeConversationTitle.value = null
             _chatMessages.value = emptyList()
-            shellDirty
         }
 
         if (!launchAgent) {
@@ -492,7 +487,7 @@ class SshPtySession {
         if (activeSession == null) {
             return false
         }
-        if (needsReopen && !reopenShellChannel()) {
+        if (!reopenDirtyShell()) {
             return false
         }
         val seqBeforeLaunch = ptyOutputSeq
@@ -853,6 +848,16 @@ class SshPtySession {
             _connectionState.value = ConnectionDisconnected
         }
         closeResources(resources)
+    }
+
+    /**
+     * Replaces the shell channel, which terminates whatever agent it was running. An agent TUI
+     * cannot be quit reliably by typing into it. With [onlyGeneration], a shell that has been
+     * replaced since then is left alone.
+     */
+    private fun reopenDirtyShell(onlyGeneration: Long? = null): Boolean = synchronized(shellReopenLock) {
+        val replaced = onlyGeneration != null && shellGeneration != onlyGeneration
+        replaced || !shellDirty || reopenShellChannel()
     }
 
     private fun reopenShellChannel(timeoutMs: Int = AppConfig.DEFAULT_CONNECT_TIMEOUT_MS): Boolean {
