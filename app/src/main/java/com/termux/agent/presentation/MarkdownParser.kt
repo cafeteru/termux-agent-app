@@ -14,10 +14,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -194,7 +196,7 @@ fun MarkdownText(
                 is MarkdownParagraph -> {
                     Text(
                         text = MarkdownParser.parseInline(block.text),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge,
                         color = textColor
                     )
                 }
@@ -206,13 +208,13 @@ fun MarkdownText(
                     ) {
                         Text(
                             text = "•",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Bold,
                             color = textColor
                         )
                         Text(
                             text = MarkdownParser.parseInline(block.text),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyLarge,
                             color = textColor,
                             modifier = Modifier.weight(1f)
                         )
@@ -224,14 +226,23 @@ fun MarkdownText(
                         shape = RoundedCornerShape(8.dp),
                         color = Color(0xFF1E1E1E)
                     ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            if (block.language.isNotBlank()) {
+                        Column(modifier = Modifier.padding(start = 12.dp, end = 4.dp, bottom = 10.dp)) {
+                            val clipboard = LocalClipboardManager.current
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
                                 Text(
-                                    text = block.language,
+                                    text = block.language.ifBlank { "código" },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF9E9E9E),
-                                    modifier = Modifier.padding(bottom = 4.dp)
+                                    color = Color(0xFF9E9E9E)
                                 )
+                                TextButton(
+                                    onClick = { clipboard.setText(AnnotatedString(block.code)) }
+                                ) {
+                                    Text("Copiar", style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                             SelectionContainer {
                                 Box(modifier = Modifier.horizontalScroll(rememberScrollState())) {

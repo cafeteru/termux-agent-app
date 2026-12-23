@@ -43,6 +43,8 @@ internal fun PermissionRequestCard(
     onSelectOption: (allow: Boolean, optionIndex: Int?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isTerminalQuestion = event.tool == AdapterPermissionRequired.TERMINAL_QUESTION_TOOL
+
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(
@@ -57,19 +59,23 @@ internal fun PermissionRequestCard(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "Confirmación requerida",
+                text = if (isTerminalQuestion) "Pregunta de la terminal" else "Confirmación requerida",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.error
             )
 
-            Text(
-                text = "Herramienta: ${event.tool}",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+            if (isTerminalQuestion) {
+                Text(text = event.command, style = MaterialTheme.typography.bodyLarge)
+            } else {
+                Text(
+                    text = "Herramienta: ${event.tool}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
 
-            if (event.command.isNotBlank()) {
+            if (!isTerminalQuestion && event.command.isNotBlank()) {
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = Color(0xFF1E1E1E),
@@ -145,7 +151,7 @@ internal fun PermissionRequestCard(
                     ) {
                         Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Permitir")
+                        Text(if (isTerminalQuestion) "Sí" else "Permitir")
                     }
 
                     OutlinedButton(
@@ -157,7 +163,7 @@ internal fun PermissionRequestCard(
                     ) {
                         Icon(imageVector = Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Denegar")
+                        Text(if (isTerminalQuestion) "No" else "Denegar")
                     }
                 }
             }

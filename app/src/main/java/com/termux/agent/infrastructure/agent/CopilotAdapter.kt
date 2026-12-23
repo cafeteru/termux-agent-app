@@ -24,8 +24,12 @@ class CopilotAdapter(private val enterDelayMs: Long = 150L) : AgentAdapter {
         get() = _currentState
 
     private var lastEmittedPermission: String? = null
+    private var resolvedPermissionKey: String? = null
     private var activePermissionOptions: List<String> = emptyList()
     private var activePermissionSelectedIndex: Int = 0
+
+    // Esc cancels; typing "n" into a menu is ignored and Enter would accept "Yes".
+    private var denyWithEscape = false
 
     override fun launchCommand(workspacePath: String): String =
         buildWorkspaceLaunchCommand(workspacePath, "copilot")
@@ -58,10 +62,17 @@ class CopilotAdapter(private val enterDelayMs: Long = 150L) : AgentAdapter {
         ptyOutput.flush()
         _currentState = AgentState.WORKING
         lastEmittedPermission = null
+        resolvedPermissionKey = null
     }
 
     override fun resolvePermission(ptyOutput: OutputStream, allow: Boolean, optionIndex: Int?) {
-        val payload = if (activePermissionOptions.isNotEmpty()) {
+        val denied = !allow ||
+            (optionIndex != null && activePermissionOptions.getOrNull(optionIndex)?.startsWith("No") == true)
+        val payload = if (denyWithEscape && denied) {
+            activePermissionOptions = emptyList()
+            activePermissionSelectedIndex = 0
+            "\u001B"
+        } else if (activePermissionOptions.isNotEmpty()) {
             val target = (optionIndex ?: if (allow) 0 else activePermissionOptions.lastIndex)
                 .coerceIn(0, activePermissionOptions.lastIndex)
             val delta = target - activePermissionSelectedIndex
@@ -79,19 +90,23 @@ class CopilotAdapter(private val enterDelayMs: Long = 150L) : AgentAdapter {
         ptyOutput.write(payload.toByteArray(Charsets.UTF_8))
         ptyOutput.flush()
         _currentState = AgentState.WORKING
+        resolvedPermissionKey = lastEmittedPermission
         lastEmittedPermission = null
     }
 
     override fun markCompleted() {
         _currentState = AgentState.COMPLETED
         lastEmittedPermission = null
+        resolvedPermissionKey = null
     }
 
     override fun reset() {
         _currentState = AgentState.IDLE
         lastEmittedPermission = null
+        resolvedPermissionKey = null
         activePermissionOptions = emptyList()
         activePermissionSelectedIndex = 0
+        denyWithEscape = false
     }
 
     override fun isPromptReady(screenLines: List<String>): Boolean =
@@ -110,12 +125,21 @@ class CopilotAdapter(private val enterDelayMs: Long = 150L) : AgentAdapter {
         val recentLines = screenLines.takeLast(20).map { it.trim() }.filter { it.isNotEmpty() }
         if (recentLines.isEmpty()) return null
 
-        val screenText = recentLines.joinToString("\n")
+        val promptLines = currentCommandLines(recentLines)
+        val screenText = promptLines.joinToString("\n")
 
         // 1. Check for Copilot permission confirmation prompts
-        val permMatch = detectCopilotPermission(recentLines, screenText)
+        val menu = detectCopilotMenu(currentCommandLines(screenLines).takeLast(50))
+        val permMatch = menu?.event ?: detectCopilotPermission(promptLines, screenText)
+        if (menu != null) {
+            activePermissionOptions = menu.event.options
+            activePermissionSelectedIndex = menu.selectedIndex
+            denyWithEscape = true
+        }
         if (permMatch != null) {
             val permKey = "${permMatch.tool}:${permMatch.command}"
+            // The answered prompt stays on screen until the CLI redraws.
+            if (resolvedPermissionKey == permKey) return null
             if (_currentState != AgentState.WAITING_PERMISSION || lastEmittedPermission != permKey) {
                 _currentState = AgentState.WAITING_PERMISSION
                 lastEmittedPermission = permKey
@@ -123,6 +147,8 @@ class CopilotAdapter(private val enterDelayMs: Long = 150L) : AgentAdapter {
             }
             return null
         }
+
+        resolvedPermissionKey = null
 
         // 2. Check for turn completion
         if (_currentState == AgentState.WORKING) {
@@ -168,6 +194,7 @@ class CopilotAdapter(private val enterDelayMs: Long = 150L) : AgentAdapter {
                 "No, cancel"
             )
             activePermissionSelectedIndex = 0
+            denyWithEscape = false
             return AdapterPermissionRequired(
                 id = id,
                 tool = "workspace",
@@ -202,6 +229,9 @@ class CopilotAdapter(private val enterDelayMs: Long = 150L) : AgentAdapter {
         if (command.isEmpty()) {
             command = lines.find { it.contains("?") } ?: "Execute command"
         }
+
+        activePermissionOptions = emptyList()
+        denyWithEscape = !fullText.contains("y/n", ignoreCase = true)
 
         val id = "copilot-perm-${System.currentTimeMillis()}"
         return AdapterPermissionRequired(

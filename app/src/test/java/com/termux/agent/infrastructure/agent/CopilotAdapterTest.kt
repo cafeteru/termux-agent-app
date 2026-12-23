@@ -177,4 +177,100 @@ class CopilotAdapterTest {
         assertNull(event)
         assertEquals(AgentState.WORKING, adapter.currentState)
     }
+
+    @Test
+    fun yesNoQuestionIgnoresQuotedTextFromBeforeTheLaunch() {
+        val screenLines = listOf(
+            "try 'termux-change-repo' command.",
+            "~ $ copilot",
+            "Install the update now? (y/n)"
+        )
+
+        val perm = CopilotAdapter().onScreenUpdated(screenLines, idleMs = 100) as AdapterPermissionRequired
+
+        assertEquals("Install the update now? (y/n)", perm.command)
+    }
+
+    @Test
+    fun answeredMenuStillOnScreenIsNotAskedAgain() {
+        val copilot = CopilotAdapter()
+        val screenLines = listOf(
+            "Do you trust the files in this folder?",
+            "1. Yes",
+            "2. No, cancel"
+        )
+        copilot.onScreenUpdated(screenLines, idleMs = 100)
+        copilot.resolvePermission(ByteArrayOutputStream(), allow = true)
+
+        assertNull(copilot.onScreenUpdated(screenLines, idleMs = 100))
+        assertEquals(AgentState.WORKING, copilot.currentState)
+
+        copilot.onScreenUpdated(listOf("Working..."), idleMs = 100)
+        assertNotNull(copilot.onScreenUpdated(screenLines, idleMs = 100))
+    }
+
+    // Captured from Copilot CLI running in Termux.
+    private val boxedMenu = listOf(
+        "╭───────────────────────────────────────────╮",
+        "│ Create or update ~/prueba-permiso         │",
+        "│ ╭───────────────────────────────────────╮ │",
+        "│ │ touch ~/prueba-permiso                │ │",
+        "│ ╰───────────────────────────────────────╯ │",
+        "│                                           │",
+        "│ Do you want to run this command?          │",
+        "│                                           │",
+        "│ ❯ 1. Yes                                  │",
+        "│   2. Yes, and don't ask again for `touch` │",
+        "│   in this repo (~/termux-agent-app)       │",
+        "│   3. No, and tell Copilot what to do      │",
+        "│   differently (Esc to stop)               │",
+        "│                                           │",
+        "│ ↑/↓ to navigate · enter to select · esc   │",
+        "│ to cancel                                 │",
+        "╰───────────────────────────────────────────╯"
+    )
+
+    private fun answerBoxedMenu(allow: Boolean, optionIndex: Int? = null): String {
+        val copilot = CopilotAdapter()
+        copilot.onScreenUpdated(boxedMenu, idleMs = 100)
+        val out = ByteArrayOutputStream()
+        copilot.resolvePermission(out, allow, optionIndex)
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    @Test
+    fun boxedMenuShowsTheFullCommandAndItsOptions() {
+        val perm = CopilotAdapter().onScreenUpdated(boxedMenu, idleMs = 100) as AdapterPermissionRequired
+
+        assertEquals("touch ~/prueba-permiso", perm.command)
+        assertEquals(3, perm.options.size)
+        assertEquals("Yes, and don't ask again for `touch` in this repo (~/termux-agent-app)", perm.options[1])
+    }
+
+    @Test
+    fun denyingTheBoxedMenuNeverPressesEnter() {
+        assertEquals("\u001B", answerBoxedMenu(allow = false))
+        assertEquals("\u001B", answerBoxedMenu(allow = false, optionIndex = 2))
+    }
+
+    @Test
+    fun allowingTheBoxedMenuSelectsTheChosenOption() {
+        assertEquals("\r", answerBoxedMenu(allow = true))
+        assertEquals("\u001B[B\r", answerBoxedMenu(allow = true, optionIndex = 1))
+    }
+
+    @Test
+    fun folderTrustMenuKeepsItsOwnDetection() {
+        val screenLines = listOf(
+            "Do you trust the files in this folder?",
+            "❯ 1. Yes",
+            "  2. Yes, and remember this folder for future sessions",
+            "  3. No (Esc)",
+            "↑/↓ to navigate · enter to select · esc to cancel"
+        )
+
+        val perm = CopilotAdapter().onScreenUpdated(screenLines, idleMs = 100) as AdapterPermissionRequired
+
+        assertEquals("workspace", perm.tool)
+    }
 }

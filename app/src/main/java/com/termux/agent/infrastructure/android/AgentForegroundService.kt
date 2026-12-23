@@ -6,6 +6,7 @@ import com.termux.agent.infrastructure.ssh.ConnectionChecking
 import com.termux.agent.infrastructure.ssh.ConnectionConnected
 import com.termux.agent.infrastructure.ssh.ConnectionError
 import com.termux.agent.infrastructure.ssh.ConnectionDisconnected
+import com.termux.agent.R
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -164,8 +165,15 @@ class AgentForegroundService : Service() {
     private fun showPermissionNotification(event: AdapterPermissionRequired) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         val agentName = SshSessionManager.activeAdapter.value.name
-        val title = "Permiso requerido ($agentName)"
-        val contentText = if (event.command.isNotBlank()) {
+        val isTerminalQuestion = event.tool == AdapterPermissionRequired.TERMINAL_QUESTION_TOOL
+        val title = if (isTerminalQuestion) {
+            "Pregunta de la terminal ($agentName)"
+        } else {
+            "Permiso requerido ($agentName)"
+        }
+        val contentText = if (isTerminalQuestion) {
+            event.command
+        } else if (event.command.isNotBlank()) {
             "${event.tool}: ${event.command}"
         } else {
             "${event.tool} solicita confirmación"
@@ -201,13 +209,14 @@ class AgentForegroundService : Service() {
         )
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(getColor(R.color.notification_accent))
             .setContentTitle(title)
             .setContentText(contentText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
             .setContentIntent(openAppIntent)
-            .addAction(android.R.drawable.ic_media_play, "Permitir", allowIntent)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Denegar", denyIntent)
+            .addAction(android.R.drawable.ic_media_play, if (isTerminalQuestion) "Sí" else "Permitir", allowIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, if (isTerminalQuestion) "No" else "Denegar", denyIntent)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setOnlyAlertOnce(true)
@@ -233,7 +242,8 @@ class AgentForegroundService : Service() {
         )
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(getColor(R.color.notification_accent))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -306,7 +316,8 @@ class AgentForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(getColor(R.color.notification_accent))
             .setContentTitle("Termux Agent")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

@@ -136,13 +136,13 @@ class AgyAdapter(
 
     @Synchronized
     override fun onScreenUpdated(screenLines: List<String>, idleMs: Long): AdapterEvent? {
-        val rawWindow = screenLines.takeLast(50)
-        val recentLines = rawWindow.map { it.trim() }.filter { it.isNotEmpty() }
+        val rawWindow = currentCommandLines(screenLines).takeLast(50)
+        val recentLines = screenLines.takeLast(50).map { it.trim() }.filter { it.isNotEmpty() }
         if (recentLines.isEmpty()) return null
 
         // 1. Check for permission dialogs / confirmations
         val detected = detectNumberedMenuPermission(rawWindow)
-            ?: detectYesNoPermission(recentLines.takeLast(20))
+            ?: detectYesNoPermission(rawWindow.map { it.trim() }.filter { it.isNotEmpty() }.takeLast(20))
         if (detected != null) {
             activeMenu = ActivePermissionMenu(
                 key = detected.key,
@@ -307,7 +307,7 @@ class AgyAdapter(
             return null
         }
 
-        var tool = "run_command"
+        var tool = ""
         var command = ""
 
         for (line in lines) {
@@ -323,8 +323,11 @@ class AgyAdapter(
         }
 
         if (command.isEmpty()) {
-            command = extractFallbackCommand(lines, fullText)
+            command = BACKTICK_REGEX.find(fullText)?.groupValues?.get(1)?.trim()
+                ?: questionWithNotice(lines)
+            if (tool.isEmpty()) tool = AdapterPermissionRequired.TERMINAL_QUESTION_TOOL
         }
+        if (tool.isEmpty()) tool = "run_command"
 
         val options = listOf("Allow", "Deny")
         return DetectedPermission(
@@ -338,6 +341,16 @@ class AgyAdapter(
             selectedIndex = 0,
             key = "$tool:$command"
         )
+    }
+
+    /** The question plus the line before it when both carry the same "[tag]". */
+    private fun questionWithNotice(lines: List<String>): String {
+        val index = lines.indexOfLast { YES_NO_PERMISSION_REGEX.containsMatchIn(it) }
+        val question = lines[index]
+        val tag = question.substringBefore(']', "")
+        val notice = lines.getOrNull(index - 1)
+            ?.takeIf { tag.startsWith("[") && it.startsWith("$tag]") }
+        return listOfNotNull(notice, question).joinToString("\n")
     }
 
     private fun extractFallbackCommand(lines: List<String>, fullText: String): String {
