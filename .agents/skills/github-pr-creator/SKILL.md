@@ -40,10 +40,10 @@ Create Pull Requests on `github.com` via `create_pr.py` to avoid shell quoting/e
 
 ```bash
 # 1. Dry-run (previews the payload without checking conflicts or calling GitHub):
-python3 .github/skills/github-pr-creator/scripts/create_pr.py --title "feat: title" --description-file scratch/pr_description.md --dry-run
+python3 .agents/skills/github-pr-creator/scripts/create_pr.py --title "feat: title" --description-file scratch/pr_description.md --dry-run
 
 # 2. Create PR:
-python3 .github/skills/github-pr-creator/scripts/create_pr.py --title "feat: title" --description-file scratch/pr_description.md
+python3 .agents/skills/github-pr-creator/scripts/create_pr.py --title "feat: title" --description-file scratch/pr_description.md
 ```
 
 | Option | Default | Description |
