@@ -34,9 +34,16 @@ internal fun runExecCommand(
                 runCatching { exec.disconnect() }
                 throw java.net.SocketTimeoutException("SSH exec timeout")
             }
+            // Sample before available(): once EOF is seen, all output is already buffered.
+            val ended = exec.isEOF || exec.isClosed
+            // A blocking read on a silent command would never return to check the deadline.
+            if (stdout.available() == 0) {
+                if (ended) break
+                Thread.sleep(10)
+                continue
+            }
             val read = stdout.read(chunk)
             if (read < 0) break
-            if (read == 0) continue
             val remaining = maxBytes - outBuffer.size()
             if (remaining <= 0) break
             outBuffer.write(chunk, 0, minOf(read, remaining))

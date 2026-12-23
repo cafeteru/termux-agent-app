@@ -96,6 +96,7 @@ class FakeSshPtyServer(
 
     companion object {
         const val DEFAULT_FAKE_HOME = "/home/termux"
+        const val SILENT_COMMAND = "fake-silent-command"
 
         val DEFAULT_FAKE_DIRECTORIES: Map<String, List<String>> = mapOf(
             "/home/termux" to listOf("termux-agent-app", "notes", ".hidden-repo"),
