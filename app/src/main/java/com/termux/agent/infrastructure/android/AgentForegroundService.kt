@@ -24,7 +24,6 @@ import com.termux.agent.domain.model.AdapterEvent
 import com.termux.agent.domain.model.AgentState
 import com.termux.agent.infrastructure.ssh.ConnectionState
 import com.termux.agent.infrastructure.ssh.SshConfigStore
-import com.termux.agent.infrastructure.ssh.SshPtySession
 import com.termux.agent.infrastructure.ssh.SshSessionManager
 import com.termux.agent.infrastructure.ssh.TermuxConnectionChecker
 import com.termux.agent.presentation.MainActivity
@@ -33,7 +32,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
@@ -63,7 +61,7 @@ class AgentForegroundService : Service() {
                 observerJob?.cancel()
                 observerJob = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                getSystemService(NotificationManager::class.java)?.cancelAll()
+                cancelAllNotifications()
                 executor.execute {
                     SshSessionManager.disconnect()
                     stopSelfResult(startId)
@@ -71,10 +69,18 @@ class AgentForegroundService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_RESOLVE_PERMISSION -> {
-                resolvePermissionFrom(intent)
+                val allow = intent.getBooleanExtra(EXTRA_ALLOW, true)
+                val optionIndex = if (intent.hasExtra(EXTRA_OPTION_INDEX)) {
+                    intent.getIntExtra(EXTRA_OPTION_INDEX, 0)
+                } else null
+                cancelPermissionNotification()
+                executor.execute {
+                    SshSessionManager.resolvePermission(allow, optionIndex)
+                }
                 return START_NOT_STICKY
             }
         }
+
 
         if (intent?.action == ACTION_CONNECT || intent == null) {
             executor.execute {
@@ -94,29 +100,11 @@ class AgentForegroundService : Service() {
     override fun onDestroy() {
         serviceScope.cancel()
         executor.shutdownNow()
-        SshSessionManager.sessions.value.forEach { cancelAlertNotifications(it.id) }
+        cancelAlertNotifications()
         thread(start = true, isDaemon = true, name = "termux-ssh-disconnect") {
             SshSessionManager.disconnect()
         }
         super.onDestroy()
-    }
-
-    private fun resolvePermissionFrom(intent: Intent) {
-        val allow = intent.getBooleanExtra(EXTRA_ALLOW, true)
-        val optionIndex = if (intent.hasExtra(EXTRA_OPTION_INDEX)) {
-            intent.getIntExtra(EXTRA_OPTION_INDEX, 0)
-        } else null
-        val sessionId = intent.getStringExtra(EXTRA_SESSION_ID)
-            ?: SshSessionManager.activeSession.value.id
-        val permissionId = intent.getStringExtra(EXTRA_PERMISSION_ID)
-        val pending = SshSessionManager.session(sessionId)?.adapterEvent?.value as? AdapterPermissionRequired
-        // A newer request owns the notification; leave it for the user to answer.
-        if (permissionId != null && pending != null && pending.id != permissionId) return
-
-        cancelPermissionNotification(sessionId)
-        executor.execute {
-            SshSessionManager.resolvePermission(sessionId, permissionId, allow, optionIndex)
-        }
     }
 
     private fun startObservingSessionEvents() {
@@ -126,90 +114,35 @@ class AgentForegroundService : Service() {
                 SshSessionManager.connectionState.collect { state ->
                     updateNotification(state)
                     if (state !is ConnectionConnected) {
-                        SshSessionManager.sessions.value.forEach { cancelPermissionNotification(it.id) }
+                        cancelPermissionNotification()
                     }
                 }
             }
             launch {
-                val observed = mutableMapOf<String, Job>()
-                SshSessionManager.sessions.collect { sessions ->
-                    val open = sessions.map { it.id }.toSet()
-                    (observed.keys - open).forEach { closedId ->
-                        observed.remove(closedId)?.cancel()
-                        cancelAlertNotifications(closedId)
-                    }
-                    sessions.filter { it.id !in observed }.forEach { session ->
-                        observed[session.id] = launch { observeSession(session) }
+                SshSessionManager.adapterEvent.collect { event ->
+                    handleAdapterEvent(event)
+                }
+            }
+            launch {
+                SshSessionManager.agentState.collect { state ->
+                    if (state != AgentState.WAITING_PERMISSION) {
+                        cancelPermissionNotification()
                     }
                 }
             }
         }
     }
 
-    private suspend fun observeSession(session: SshPtySession) = coroutineScope {
-        launch {
-            session.adapterEvent.collect { event ->
-                handleAdapterEvent(session, event)
-            }
-        }
-        launch {
-            session.agentState.collect { state ->
-                if (state != AgentState.WAITING_PERMISSION) {
-                    cancelPermissionNotification(session.id)
-                }
-            }
-        }
-    }
-
-    private fun handleAdapterEvent(session: SshPtySession, event: AdapterEvent?) {
+    private fun handleAdapterEvent(event: AdapterEvent?) {
         when (event) {
-            is AdapterPermissionRequired -> showPermissionNotification(session, event)
+            is AdapterPermissionRequired -> showPermissionNotification(event)
             is AdapterTurnCompleted -> {
-                cancelPermissionNotification(session.id)
-                showTurnCompletedNotification(session, event)
+                cancelPermissionNotification()
+                showTurnCompletedNotification(event)
             }
             else -> Unit
         }
     }
-
-    /** Names the agent and, when it was launched in a project, its folder. */
-    private fun sessionLabel(session: SshPtySession): String {
-        val folder = session.workspacePath.value.trimEnd('/').substringAfterLast('/')
-        val agentName = session.activeAdapter.value.name
-        return if (folder.isBlank()) agentName else "$agentName · $folder"
-    }
-
-    private fun openSessionIntent(session: SshPtySession, requestCode: Int): PendingIntent =
-        PendingIntent.getActivity(
-            this,
-            requestCode,
-            Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(EXTRA_SESSION_ID, session.id)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-    private fun permissionIntent(
-        session: SshPtySession,
-        event: AdapterPermissionRequired,
-        allow: Boolean,
-        requestCode: Int
-    ): PendingIntent = PendingIntent.getService(
-        this,
-        requestCode,
-        Intent(this, AgentForegroundService::class.java).apply {
-            action = ACTION_RESOLVE_PERMISSION
-            putExtra(EXTRA_ALLOW, allow)
-            putExtra(EXTRA_SESSION_ID, session.id)
-            putExtra(EXTRA_PERMISSION_ID, event.id)
-        },
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-
-    /** Each session needs its own request codes, or one PendingIntent would overwrite another. */
-    private fun requestCode(session: SshPtySession, slot: Int): Int =
-        REQUEST_CODE_BASE + session.number * REQUEST_CODES_PER_SESSION + slot
 
     private fun startForegroundWithState(state: ConnectionState) {
         val notification = buildNotification(state)
@@ -229,9 +162,9 @@ class AgentForegroundService : Service() {
         manager.notify(NOTIFICATION_ID, buildNotification(state))
     }
 
-    private fun showPermissionNotification(session: SshPtySession, event: AdapterPermissionRequired) {
+    private fun showPermissionNotification(event: AdapterPermissionRequired) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        val agentName = sessionLabel(session)
+        val agentName = SshSessionManager.activeAdapter.value.name
         val isTerminalQuestion = event.tool == AdapterPermissionRequired.TERMINAL_QUESTION_TOOL
         val title = if (isTerminalQuestion) {
             "Pregunta de la terminal ($agentName)"
@@ -246,9 +179,34 @@ class AgentForegroundService : Service() {
             "${event.tool} solicita confirmación"
         }
 
-        val openAppIntent = openSessionIntent(session, requestCode(session, 0))
-        val allowIntent = permissionIntent(session, event, true, requestCode(session, 1))
-        val denyIntent = permissionIntent(session, event, false, requestCode(session, 2))
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            REQUEST_CODE_OPEN_PERMISSION,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val allowIntent = PendingIntent.getService(
+            this,
+            REQUEST_CODE_ALLOW,
+            Intent(this, AgentForegroundService::class.java).apply {
+                action = ACTION_RESOLVE_PERMISSION
+                putExtra(EXTRA_ALLOW, true)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val denyIntent = PendingIntent.getService(
+            this,
+            REQUEST_CODE_DENY,
+            Intent(this, AgentForegroundService::class.java).apply {
+                action = ACTION_RESOLVE_PERMISSION
+                putExtra(EXTRA_ALLOW, false)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS_ID)
             .setSmallIcon(R.drawable.ic_notification)
@@ -265,16 +223,23 @@ class AgentForegroundService : Service() {
             .setAutoCancel(false)
             .build()
 
-        manager.notify(session.id, NOTIFICATION_ID_PERMISSION, notification)
+        manager.notify(NOTIFICATION_ID_PERMISSION, notification)
     }
 
-    private fun showTurnCompletedNotification(session: SshPtySession, event: AdapterTurnCompleted) {
+    private fun showTurnCompletedNotification(event: AdapterTurnCompleted) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        val agentName = sessionLabel(session)
+        val agentName = SshSessionManager.activeAdapter.value.name
         val title = "Tarea completada ($agentName)"
         val text = event.summary.ifBlank { "El agente ha completado su turno." }
 
-        val openAppIntent = openSessionIntent(session, requestCode(session, 3))
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            REQUEST_CODE_OPEN_COMPLETED,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS_ID)
             .setSmallIcon(R.drawable.ic_notification)
@@ -288,18 +253,25 @@ class AgentForegroundService : Service() {
             .setAutoCancel(true)
             .build()
 
-        manager.notify(session.id, NOTIFICATION_ID_COMPLETED, notification)
+        manager.notify(NOTIFICATION_ID_COMPLETED, notification)
     }
 
-    private fun cancelPermissionNotification(sessionId: String) {
+    private fun cancelPermissionNotification() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        manager.cancel(sessionId, NOTIFICATION_ID_PERMISSION)
+        manager.cancel(NOTIFICATION_ID_PERMISSION)
     }
 
-    private fun cancelAlertNotifications(sessionId: String) {
+    private fun cancelAlertNotifications() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        manager.cancel(sessionId, NOTIFICATION_ID_PERMISSION)
-        manager.cancel(sessionId, NOTIFICATION_ID_COMPLETED)
+        manager.cancel(NOTIFICATION_ID_PERMISSION)
+        manager.cancel(NOTIFICATION_ID_COMPLETED)
+    }
+
+    private fun cancelAllNotifications() {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.cancel(NOTIFICATION_ID)
+        manager.cancel(NOTIFICATION_ID_PERMISSION)
+        manager.cancel(NOTIFICATION_ID_COMPLETED)
     }
 
     private fun ensureNotificationChannels() {
@@ -365,16 +337,16 @@ class AgentForegroundService : Service() {
         const val NOTIFICATION_ID_PERMISSION = 2001
         const val NOTIFICATION_ID_COMPLETED = 2002
 
-        private const val REQUEST_CODE_BASE = 100
-        private const val REQUEST_CODES_PER_SESSION = 4
+        private const val REQUEST_CODE_OPEN_PERMISSION = 100
+        private const val REQUEST_CODE_ALLOW = 101
+        private const val REQUEST_CODE_DENY = 102
+        private const val REQUEST_CODE_OPEN_COMPLETED = 103
 
         const val ACTION_CONNECT = "com.termux.agent.action.CONNECT"
         const val ACTION_DISCONNECT = "com.termux.agent.action.DISCONNECT"
         const val ACTION_RESOLVE_PERMISSION = "com.termux.agent.action.RESOLVE_PERMISSION"
         const val EXTRA_ALLOW = "extra_allow"
         const val EXTRA_OPTION_INDEX = "extra_option_index"
-        const val EXTRA_SESSION_ID = "extra_session_id"
-        const val EXTRA_PERMISSION_ID = "extra_permission_id"
 
         /**
          * Starts the foreground service and initiates an SSH PTY connection using saved settings.
@@ -387,21 +359,13 @@ class AgentForegroundService : Service() {
         }
 
         /**
-         * Dispatches a permission resolution decision (allow / deny) to the agent of [sessionId].
+         * Dispatches a permission resolution decision (allow / deny) to the active agent adapter.
          */
-        fun resolvePermission(
-            context: Context,
-            allow: Boolean,
-            optionIndex: Int? = null,
-            sessionId: String? = null,
-            permissionId: String? = null
-        ) {
+        fun resolvePermission(context: Context, allow: Boolean, optionIndex: Int? = null) {
             val intent = Intent(context, AgentForegroundService::class.java).apply {
                 action = ACTION_RESOLVE_PERMISSION
                 putExtra(EXTRA_ALLOW, allow)
                 optionIndex?.let { putExtra(EXTRA_OPTION_INDEX, it) }
-                sessionId?.let { putExtra(EXTRA_SESSION_ID, it) }
-                permissionId?.let { putExtra(EXTRA_PERMISSION_ID, it) }
             }
             context.startService(intent)
         }

@@ -40,7 +40,8 @@ class FakeSshPtyServer(
     var fakeCopilotSessions: List<AgentSessionSummary> = emptyList()
     val fakeTranscripts = ConcurrentHashMap<String, String>()
     val fakeCopilotTranscripts = ConcurrentHashMap<String, String>()
-    private val shells = CopyOnWriteArrayList<FakePtyCommand>()
+    @Volatile
+    private var activeCommand: FakePtyCommand? = null
 
     private val server: SshServer = SshServer.setUpDefaultServer().apply {
         host = "127.0.0.1"
@@ -57,7 +58,7 @@ class FakeSshPtyServer(
         }
         shellFactory = ShellFactory {
             shellSessionCount.incrementAndGet()
-            FakePtyCommand(receivedCommands, rawBytes).also { shells.add(it) }
+            FakePtyCommand(receivedCommands, rawBytes).also { activeCommand = it }
         }
         commandFactory = CommandFactory { _, command ->
             FakeExecCommand(
@@ -77,21 +78,13 @@ class FakeSshPtyServer(
     val port: Int
         get() = server.port
 
-    /** Writes to the shell opened last. */
     fun sendOutput(text: String) {
-        shells.lastOrNull()?.sendOutput(text)
+        activeCommand?.sendOutput(text)
     }
 
     fun sendOutputBytes(bytes: ByteArray) {
-        shells.lastOrNull()?.sendOutputBytes(bytes)
+        activeCommand?.sendOutputBytes(bytes)
     }
-
-    /** Shells are numbered in the order they were opened. */
-    fun sendOutputTo(shell: Int, text: String) {
-        shells[shell].sendOutput(text)
-    }
-
-    fun receivedByShell(shell: Int): String = shells[shell].receivedString()
 
     fun receivedRawString(): String = synchronized(rawBytes) {
         rawBytes.toString(Charsets.UTF_8.name())

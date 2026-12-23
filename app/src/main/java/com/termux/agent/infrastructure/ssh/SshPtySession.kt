@@ -25,23 +25,16 @@ import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionException
 import kotlin.concurrent.thread
 
 /**
  * One agent running in its own interactive PTY shell channel of the shared SSH connection.
  */
 class SshPtySession internal constructor(
-    /** Stable per process; used to address this session from notifications. */
-    val number: Int,
     private val connection: SshConnection,
     initialAdapter: AgentAdapter,
-    private val claimNewConversation: (SshPtySession, String) -> Boolean,
-    private val conversationsBoundElsewhere: (SshPtySession) -> Set<String>,
     private val onShellLost: (SshPtySession) -> Unit
 ) {
-    val id: String = "session-$number"
-
     private val lock = Any()
     private val ptyWriteLock = Any()
     private val shellReopenLock = Any()
@@ -78,20 +71,6 @@ class SshPtySession internal constructor(
     private val _activeConversationTitle = MutableStateFlow<String?>(null)
     val activeConversationTitle: StateFlow<String?> = _activeConversationTitle.asStateFlow()
 
-    private val _workspacePath = MutableStateFlow("")
-    val workspacePath: StateFlow<String> = _workspacePath.asStateFlow()
-
-    private val _started = MutableStateFlow(false)
-    /** True while this session has launched an agent in its shell. */
-    val started: StateFlow<Boolean> = _started.asStateFlow()
-
-    private val _notice = MutableStateFlow<String?>(null)
-    val notice: StateFlow<String?> = _notice.asStateFlow()
-
-    /** Agent whose history does not list this session's new conversation yet. */
-    @Volatile
-    internal var pendingAgentId: String? = null
-
     @Volatile
     private var lastOutputTimestamp: Long = 0L
     @Volatile
@@ -114,11 +93,7 @@ class SshPtySession internal constructor(
     private var shellGeneration: Long = 0L
     private var conversationGeneration: Long = 0L
     private var awaitingNewConversation: Boolean = false
-    private var agentProcessRunning: Boolean
-        get() = _started.value
-        set(value) {
-            _started.value = value
-        }
+    private var agentProcessRunning: Boolean = false
     private var baselineConversationIds: Set<String> = emptySet()
 
     /** Uses [activeSession] for the shell of this agent. Does no network work. */
@@ -128,41 +103,6 @@ class SshPtySession internal constructor(
         _agentSessionsError.value = null
         _agentSessionsLoading.value = false
         baselineConversationIds = connection.knownIdsByAgent[_activeAdapter.value.id.lowercase()].orEmpty()
-    }
-
-    /** Nothing has been said in this session, so another conversation can take its place. */
-    internal val isBlank: Boolean
-        get() = _activeConversationId.value == null &&
-            _chatMessages.value.isEmpty() &&
-            _agentState.value != AgentState.WORKING &&
-            _agentState.value != AgentState.WAITING_PERMISSION
-
-    internal fun showNotice(message: String) {
-        _notice.value = message
-    }
-
-    fun dismissNotice() {
-        _notice.value = null
-    }
-
-    /** Copies the history list of [other] so it does not flash empty while this one loads it. */
-    internal fun adoptSessionListing(other: SshPtySession) {
-        if (other._activeAdapter.value.id == _activeAdapter.value.id) {
-            _agentSessions.value = other._agentSessions.value
-        }
-    }
-
-    /** Opens the first shell of a session added to a live connection, off the caller's thread. */
-    internal fun openShellAsync() {
-        runOnWriter { if (!hasLiveShell) reopenShellChannel() }
-    }
-
-    private fun runOnWriter(task: () -> Unit) {
-        try {
-            writeExecutor.execute(task)
-        } catch (_: RejectedExecutionException) {
-            // The session was closed.
-        }
     }
 
     internal val hasLiveShell: Boolean
@@ -180,7 +120,6 @@ class SshPtySession internal constructor(
             if (switched) {
                 conversationGeneration++
                 awaitingNewConversation = false
-                pendingAgentId = null
                 agentProcessRunning = false
                 agentLaunchedAtMs = 0L
                 agentLaunchOutputSeq = 0L
@@ -205,7 +144,7 @@ class SshPtySession internal constructor(
             isConnected = session?.isConnected == true
         }
         if (switched && isConnected) {
-            runOnWriter {
+            writeExecutor.execute {
                 // A reopened shell starts a monitor that lists the sessions itself.
                 if (shellDirty) {
                     reopenDirtyShell(staleShell)
@@ -232,7 +171,7 @@ class SshPtySession internal constructor(
     }
 
     fun clearChatAsync() {
-        runOnWriter { clearChat() }
+        writeExecutor.execute { clearChat() }
     }
 
     fun appendTranscriptLine(jsonLine: String): ChatMessage? {
@@ -355,7 +294,7 @@ class SshPtySession internal constructor(
     }
 
     fun refreshAgentSessionsAsync() {
-        runOnWriter { refreshAgentSessions() }
+        writeExecutor.execute { refreshAgentSessions() }
     }
 
     fun openConversation(sessionSummary: AgentSessionSummary): Boolean =
@@ -381,7 +320,6 @@ class SshPtySession internal constructor(
             if (session?.isConnected != true) return false
             val nextConvGen = ++conversationGeneration
             awaitingNewConversation = false
-            pendingAgentId = null
             val resolvedTitle = title?.takeIf { it.isNotBlank() }
                 ?: _agentSessions.value.firstOrNull { it.id == cleanId }?.title
                 ?: "Sesión ${cleanId.take(8)}"
@@ -397,7 +335,6 @@ class SshPtySession internal constructor(
             return false
         }
 
-        _workspacePath.value = workspacePath
         val command = adapter.launchConversationCommand(workspacePath, cleanId)
         val seqBeforeLaunch = ptyOutputSeq
         val launched = sendCommand(command)
@@ -412,7 +349,7 @@ class SshPtySession internal constructor(
     }
 
     fun openConversationAsync(sessionSummary: AgentSessionSummary) {
-        runOnWriter { openConversation(sessionSummary) }
+        writeExecutor.execute { openConversation(sessionSummary) }
     }
 
     fun openConversationAsync(
@@ -420,7 +357,7 @@ class SshPtySession internal constructor(
         workspacePath: String = "",
         title: String? = null
     ) {
-        runOnWriter { openConversation(conversationId, workspacePath, title) }
+        writeExecutor.execute { openConversation(conversationId, workspacePath, title) }
     }
 
     fun startNewSession(
@@ -432,10 +369,6 @@ class SshPtySession internal constructor(
         val supportsSessions = adapter.supportsSessions
 
         val activeSession = synchronized(lock) { session?.takeIf { it.isConnected } }
-        if (launchAgent && supportsSessions && activeSession != null && !claimNewConversation(this, agentId)) {
-            showNotice(pendingConversationNotice(adapter.displayName))
-            return false
-        }
         val capturedIds = if (supportsSessions && activeSession != null) {
             val gen = synchronized(lock) { sessionGeneration }
             fetchStateIds(adapter, activeSession, gen).toSet()
@@ -466,13 +399,10 @@ class SshPtySession internal constructor(
             return false
         }
         if (!reopenDirtyShell()) {
-            pendingAgentId = null
             return false
         }
-        _workspacePath.value = workspacePath
         val seqBeforeLaunch = ptyOutputSeq
         val launched = sendCommand(adapter.launchCommand(workspacePath))
-        if (!launched) pendingAgentId = null
         if (launched) {
             synchronized(lock) {
                 agentProcessRunning = true
@@ -487,7 +417,7 @@ class SshPtySession internal constructor(
         workspacePath: String = "",
         launchAgent: Boolean = true
     ) {
-        runOnWriter { startNewSession(workspacePath, launchAgent) }
+        writeExecutor.execute { startNewSession(workspacePath, launchAgent) }
     }
 
     fun launchActiveAgent(workspacePath: String = ""): Boolean {
@@ -500,13 +430,11 @@ class SshPtySession internal constructor(
                 startNewSession(workspacePath, launchAgent = true)
             }
         }
-        if (!hasLiveShell && !reopenShellChannel()) return false
-        _workspacePath.value = workspacePath
         return sendCommand(adapter.launchCommand(workspacePath))
     }
 
     fun launchActiveAgentAsync(workspacePath: String = "") {
-        runOnWriter { launchActiveAgent(workspacePath) }
+        writeExecutor.execute { launchActiveAgent(workspacePath) }
     }
 
     internal fun emitAdapterEventForTesting(event: AdapterEvent) {
@@ -634,7 +562,6 @@ class SshPtySession internal constructor(
                 _chatMessages.update { it + userMsg }
             }
             _agentState.value = _activeAdapter.value.currentState
-            _notice.value = null
             true
         } catch (_: Exception) {
             false
@@ -668,7 +595,7 @@ class SshPtySession internal constructor(
      * Enqueues prompt delivery on a daemon writer thread without blocking UI callers.
      */
     fun sendPromptAsync(text: String, workspacePath: String = "") {
-        runOnWriter { sendPrompt(text, workspacePath) }
+        writeExecutor.execute { sendPrompt(text, workspacePath) }
     }
 
     fun sendPromptAsync(
@@ -676,7 +603,7 @@ class SshPtySession internal constructor(
         workspacePath: String = "",
         onResult: (Boolean) -> Unit
     ) {
-        runOnWriter {
+        writeExecutor.execute {
             val sent = sendPrompt(text, workspacePath)
             Handler(Looper.getMainLooper()).post {
                 onResult(sent)
@@ -688,7 +615,7 @@ class SshPtySession internal constructor(
      * Enqueues permission resolution on a daemon writer thread without blocking UI callers.
      */
     fun resolvePermissionAsync(allow: Boolean, optionIndex: Int? = null) {
-        runOnWriter { resolvePermission(allow, optionIndex) }
+        writeExecutor.execute { resolvePermission(allow, optionIndex) }
     }
 
     /**
@@ -734,7 +661,6 @@ class SshPtySession internal constructor(
             conversationGeneration++
             shellDirty = false
             awaitingNewConversation = false
-            pendingAgentId = null
             agentProcessRunning = false
             agentLaunchedAtMs = 0L
             agentLaunchOutputSeq = 0L
@@ -746,14 +672,28 @@ class SshPtySession internal constructor(
         closeResources(resources)
     }
 
-    /** The agent's shell ended but the connection lives: keep the chat and allow a relaunch. */
-    internal fun endShell(message: String) {
+    internal fun disconnectAndReset() {
         detach()
-        synchronized(lock) { session = connection.session }
         _activeAdapter.value.reset()
+        _activeAdapter.value = AdapterRegistry.getDefaultAdapter()
+        clearConversationState()
+    }
+
+    internal fun resetAfterConnectionLoss() {
+        detach()
+        _activeAdapter.value.reset()
+        clearConversationState()
+    }
+
+    private fun clearConversationState() {
         _adapterEvent.value = null
         _agentState.value = AgentState.IDLE
-        _notice.value = message
+        _chatMessages.value = emptyList()
+        _activeConversationId.value = null
+        _activeConversationTitle.value = null
+        _agentSessions.value = emptyList()
+        _agentSessionsError.value = null
+        _agentSessionsLoading.value = false
     }
 
     /** Releases a session that will not be used again. */
@@ -769,7 +709,7 @@ class SshPtySession internal constructor(
      */
     private fun reopenDirtyShell(onlyGeneration: Long? = null): Boolean = synchronized(shellReopenLock) {
         val replaced = onlyGeneration != null && shellGeneration != onlyGeneration
-        replaced || (!shellDirty && hasLiveShell) || reopenShellChannel()
+        replaced || !shellDirty || reopenShellChannel()
     }
 
     private fun reopenShellChannel(): Boolean =
@@ -794,6 +734,7 @@ class SshPtySession internal constructor(
                 input = inputStream,
                 output = outputStream,
                 channel = channel,
+                session = null,
                 monitor = monitorThread
             )
             inputStream = null
@@ -1057,8 +998,7 @@ class SshPtySession internal constructor(
         val currentIds = fetchStateIds(adapter, targetSession, generation)
         if (currentIds.isEmpty()) return
 
-        val takenElsewhere = conversationsBoundElsewhere(this)
-        val newId = currentIds.firstOrNull { it !in baselineSnapshot && it !in takenElsewhere } ?: return
+        val newId = currentIds.firstOrNull { it !in baselineSnapshot } ?: return
         val bound = synchronized(lock) {
             if (sessionGeneration != generation ||
                 conversationGeneration != convGen ||
@@ -1069,7 +1009,6 @@ class SshPtySession internal constructor(
                 false
             } else {
                 awaitingNewConversation = false
-                pendingAgentId = null
                 val key = agentId.lowercase()
                 connection.knownIdsByAgent[key] = connection.knownIdsByAgent[key].orEmpty() + currentIds
                 _activeConversationId.value = newId
@@ -1178,7 +1117,7 @@ class SshPtySession internal constructor(
     }
 
     private fun clearSessionRefsLocked(): SessionResources {
-        val resources = SessionResources(inputStream, outputStream, channel, monitorThread)
+        val resources = SessionResources(inputStream, outputStream, channel, session, monitorThread)
         inputStream = null
         outputStream = null
         channel = null
@@ -1193,6 +1132,7 @@ class SshPtySession internal constructor(
         runCatching { resources.input?.close() }
         runCatching { resources.output?.close() }
         runCatching { resources.channel?.disconnect() }
+        runCatching { resources.session?.disconnect() }
     }
 
     /** Sends the connection's PTY size to this shell. Does network work. */
@@ -1205,11 +1145,5 @@ class SshPtySession internal constructor(
     private fun currentTimestamp(): String {
         val sdf = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
         return sdf.format(java.util.Date())
-    }
-
-    internal companion object {
-        fun pendingConversationNotice(agentName: String): String =
-            "Antes de abrir otra conversación de $agentName, envía un mensaje en la que " +
-                "acabas de abrir o ciérrala."
     }
 }

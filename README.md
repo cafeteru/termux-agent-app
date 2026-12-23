@@ -19,10 +19,6 @@ layer does not branch on agent IDs.
   `ForegroundService`.
 - Password and generated SSH public-key authentication.
 - Agent selector for `agy` and `copilot`.
-- Up to three agent sessions at once over one SSH connection, each with its own
-  shell, chat, project folder and notifications. Switching between them closes
-  nothing. A second new conversation of the same agent waits until the first one
-  shows up in its history, so histories are never swapped.
 - Workspace browser that launches the selected agent in a project directory.
 - Native Chat view with Markdown, tool-call details, and permission cards.
 - Compact navigation drawer with segmented agent selection, workspace/session
@@ -32,6 +28,7 @@ layer does not branch on agent IDs.
   public-key content, contextual connection status, and action footer.
 - Session management grouped by workspace, including new sessions and
   resuming saved `agy` or `copilot` conversations.
+- One agent open at a time: the app asks before closing it to start another.
 - Chat restoration from each CLI's local transcript or session store.
 - High-priority notifications for permission requests and completed turns.
 - Direct **Allow** / **Deny** notification actions.
