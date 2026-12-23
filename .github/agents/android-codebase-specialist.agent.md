@@ -11,7 +11,7 @@ Implement and diagnose application behavior while preserving the project archite
 
 1. Read `AGENTS.md`, the relevant source files, and existing tests before editing.
 2. Keep integration external to Termux:
-   - no binary patches or mandatory hooks for `agy`/`copilot`;
+   - no binary patches or mandatory hooks for `agy`/`copilot`/`claude`;
    - use standard `sshd` on port 8022;
    - implement adapters and terminal interpretation inside the APK.
 3. Follow existing Kotlin, Compose, coroutines, and test patterns.

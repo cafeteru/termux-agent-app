@@ -75,6 +75,18 @@ internal class FakeExecCommand(
                     return@thread
                 }
 
+                // The fake host has no Claude Code conversations.
+                if (command == AgentSessionBrowser.LIST_CLAUDE_SESSIONS_COMMAND ||
+                    command == AgentSessionBrowser.LIST_CLAUDE_IDS_COMMAND
+                ) {
+                    if (command == AgentSessionBrowser.LIST_CLAUDE_SESSIONS_COMMAND) {
+                        out.write(AgentSessionBrowser.MARKER.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                    exitCallback?.onExit(0)
+                    return@thread
+                }
+
                 if (command == AgentSessionBrowser.LIST_AGY_IDS_COMMAND) {
                     val ids = linkedSetOf<String>()
                     ids.addAll(agyTranscriptsProvider.keys)

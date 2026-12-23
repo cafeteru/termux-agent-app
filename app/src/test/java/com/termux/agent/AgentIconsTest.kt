@@ -18,6 +18,9 @@ class AgentIconsTest {
         assertEquals(24.dp, CopilotIcon.defaultWidth)
         assertEquals(24.dp, CopilotIcon.defaultHeight)
         assertTrue(CopilotIcon.root.size > 0)
+
+        assertEquals(24.dp, ClaudeIcon.defaultWidth)
+        assertTrue(ClaudeIcon.root.size > 0)
     }
 
     @Test
@@ -25,6 +28,7 @@ class AgentIconsTest {
         assertSame(AntigravityIcon, agentIconForId("agy"))
         assertSame(CopilotIcon, agentIconForId("copilot"))
         assertSame(CopilotIcon, agentIconForId("COPILOT"))
+        assertSame(ClaudeIcon, agentIconForId("claude"))
         assertSame(AntigravityIcon, agentIconForId("unknown"))
     }
 }
