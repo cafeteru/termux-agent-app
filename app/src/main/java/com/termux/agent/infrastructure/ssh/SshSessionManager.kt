@@ -5,17 +5,25 @@ import com.termux.agent.application.port.AgentAdapter
 import com.termux.agent.domain.model.AdapterEvent
 import com.termux.agent.domain.model.AgentState
 import com.termux.agent.domain.model.ChatMessage
+import com.jcraft.jsch.Session
+import com.termux.agent.infrastructure.agent.AdapterRegistry
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.Executors
 
 /**
  * Process-wide holder for the active SSH PTY session.
  */
 object SshSessionManager {
-    private val activeSession = SshPtySession()
+    private val connection = SshConnection()
+    private val activeSession = SshPtySession(connection, AdapterRegistry.getDefaultAdapter(), ::onShellLost)
+    private val networkExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "termux-ssh-network").apply { isDaemon = true }
+    }
     private val autoConnectLock = Any()
     private var initialAutoConnectConsumed = false
 
-    val connectionState: StateFlow<ConnectionState> = activeSession.connectionState
+    val connectionState: StateFlow<ConnectionState> = connection.state.asStateFlow()
     val activeAdapter: StateFlow<AgentAdapter> = activeSession.activeAdapter
     val adapterEvent: StateFlow<AdapterEvent?> = activeSession.adapterEvent
     val agentState: StateFlow<AgentState> = activeSession.agentState
@@ -92,10 +100,31 @@ object SshSessionManager {
     fun launchActiveAgentAsync(workspacePath: String = "") =
         activeSession.launchActiveAgentAsync(workspacePath)
 
+    /**
+     * Lists subdirectories of [path] (or remote `$HOME` when blank) over a short-lived SSH exec channel.
+     */
     fun listDirectories(
         path: String = "",
         timeoutMs: Int = AppConfig.DEFAULT_CONNECT_TIMEOUT_MS
-    ): DirectoryListingResult = activeSession.listDirectories(path, timeoutMs)
+    ): DirectoryListingResult {
+        val jschSession = connection.session?.takeIf { it.isConnected }
+            ?: return DirectoryListingError("No hay una sesión SSH activa.")
+
+        return try {
+            val (rawOutput, exitStatus) = runExecCommand(
+                activeSession = jschSession,
+                command = WorkspaceBrowser.LIST_DIRECTORIES_COMMAND,
+                stdinPayload = WorkspaceBrowser.sanitizeRequestedPath(path) + "\n",
+                timeoutMs = timeoutMs,
+                maxBytes = 256 * 1024
+            )
+            WorkspaceBrowser.parseDirectoryListingOutput(rawOutput, exitStatus)
+        } catch (e: Exception) {
+            DirectoryListingError(
+                "Error SSH al explorar directorios: ${e.message ?: e.javaClass.simpleName}"
+            )
+        }
+    }
 
     internal fun emitAdapterEventForTesting(event: AdapterEvent) =
         activeSession.emitAdapterEventForTesting(event)
@@ -127,16 +156,80 @@ object SshSessionManager {
     fun resolvePermissionAsync(allow: Boolean, optionIndex: Int? = null) =
         activeSession.resolvePermissionAsync(allow, optionIndex)
 
+    /**
+     * Connects to Termux SSH, opens an xterm-256color PTY shell, and starts reading PTY output.
+     */
     fun connect(
         isTermuxInstalled: () -> Boolean,
         config: SshConfig,
         timeoutMs: Int = AppConfig.DEFAULT_CONNECT_TIMEOUT_MS
-    ): ConnectionState = activeSession.connect(isTermuxInstalled, config, timeoutMs)
+    ): ConnectionState {
+        activeSession.detach()
+        connection.close()
+        connection.state.value = ConnectionChecking
+
+        TermuxConnectionChecker.validateConfig(isTermuxInstalled, config)?.let { error ->
+            connection.state.value = error
+            return error
+        }
+
+        var opened: Session? = null
+        val result = try {
+            val jschSession = TermuxConnectionChecker.openConnectedSession(config, timeoutMs)
+            opened = jschSession
+            AdapterRegistry.availableAdapters().forEach { adapter ->
+                connection.knownIdsByAgent[adapter.id.lowercase()] = fetchKnownIds(adapter, jschSession)
+            }
+            connection.session = jschSession
+            activeSession.bind(jschSession)
+            activeSession.openShell(timeoutMs)
+            ConnectionConnected(config.host, config.port, jschSession.serverVersion ?: "SSH-2.0")
+        } catch (e: Exception) {
+            activeSession.detach()
+            connection.close()
+            runCatching { opened?.disconnect() }
+            TermuxConnectionChecker.mapSshError(e, config)
+        }
+        connection.state.value = result
+        return result
+    }
+
+    private fun fetchKnownIds(adapter: AgentAdapter, jschSession: Session): Set<String> {
+        val command = adapter.listStateIdsCommand ?: return emptySet()
+        return runCatching {
+            val (raw, _) = runExecCommand(jschSession, command, timeoutMs = 1_500, maxBytes = 128 * 1024)
+            AgentSessionBrowser.parseStateIdsOutput(raw).toSet()
+        }.getOrDefault(emptySet())
+    }
 
     fun sendCommand(command: String): Boolean = activeSession.sendCommand(command)
 
-    fun resizePty(cols: Int, rows: Int, widthPixels: Int = cols * 8, heightPixels: Int = rows * 16): Boolean =
-        activeSession.resizePty(cols, rows, widthPixels, heightPixels)
+    /**
+     * Updates the PTY dimensions of every shell. Safe to call from the UI thread.
+     */
+    fun resizePty(cols: Int, rows: Int, widthPixels: Int = cols * 8, heightPixels: Int = rows * 16): Boolean {
+        connection.ptySize = PtySize(
+            cols.coerceIn(1, 9999),
+            rows.coerceIn(1, 9999),
+            widthPixels.coerceIn(1, 999999),
+            heightPixels.coerceIn(1, 999999)
+        )
+        if (!activeSession.hasLiveShell) return false
+        networkExecutor.execute { activeSession.applyPtySize() }
+        return true
+    }
 
-    fun disconnect() = activeSession.disconnect(updateState = true)
+    fun disconnect() {
+        activeSession.disconnectAndReset()
+        connection.close()
+        connection.state.value = ConnectionDisconnected
+    }
+
+    private fun onShellLost(lost: SshPtySession) {
+        lost.resetAfterConnectionLoss()
+        connection.close()
+        connection.state.value = ConnectionError(
+            "Sesión PTY cerrada por Termux. Reconecta para recrear el shell."
+        )
+    }
 }
