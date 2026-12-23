@@ -151,7 +151,9 @@ Adapter-specific launch and resume behavior:
 
 Session listing, transcript reads, and workspace browsing use short-lived SSH
 `exec` channels. The interactive agent itself uses one persistent headless PTY
-shell.
+shell. Switching agent or conversation replaces that shell channel over the same
+SSH connection: an agent TUI cannot be quit reliably by typing into it (a single
+Ctrl+C is not enough).
 
 The SSH configuration and navigation drawer are split into focused Compose
 components, with `MainActivity` limited to edge-to-edge setup and the
