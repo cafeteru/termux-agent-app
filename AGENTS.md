@@ -92,7 +92,7 @@ Shared skills live in `.agents/skills/`. Each has a short pointer in `.claude/sk
 - Preserve existing behavior unless the task explicitly changes it.
 - Before finishing Kotlin changes, verify every source file has one top-level type
   declaration, every file name matches that type, and every package matches its path.
-- Run `./gradlew testDebugUnitTest assembleDebug --no-daemon --warning-mode all --rerun-tasks`
+- Run `./gradlew testDebugAll assembleDebug --no-daemon --warning-mode all --rerun-tasks`
   for Kotlin changes. This command must finish with `BUILD SUCCESSFUL` and no Kotlin
   deprecation or warning output.
 - Run the narrowest relevant tests before expanding to the full suite.
