@@ -48,6 +48,9 @@ internal class FakeExecCommand(
 
         worker = thread(start = true, isDaemon = true, name = "fake-ssh-exec") {
             try {
+                // Leaves the channel open: no output and no exit status.
+                if (command == FakeSshPtyServer.SILENT_COMMAND) return@thread
+
                 if (command == AgentSessionBrowser.LIST_AGY_SESSIONS_COMMAND ||
                     command == AgentSessionBrowser.LIST_COPILOT_SESSIONS_COMMAND
                 ) {
