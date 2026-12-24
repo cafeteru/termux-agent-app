@@ -141,6 +141,15 @@ class SshPtyIntegrationTest {
                 SshSessionManager.adapterEvent.value is AdapterPromptReadyTimeout,
                 "Expected readiness timeout event but got ${SshSessionManager.adapterEvent.value}"
             )
+
+            // A retry must wait for readiness again: a startup dialog may still be on screen.
+            assertTrue(!SshSessionManager.sendPromptForTesting(
+                text = "retry must not be typed",
+                workspacePath = "",
+                readinessTimeoutMs = 100L
+            ))
+            assertTrue(!promptSent)
+            assertTrue(!server.receivedRawString().contains("retry must not be typed"))
         }
     }
 
