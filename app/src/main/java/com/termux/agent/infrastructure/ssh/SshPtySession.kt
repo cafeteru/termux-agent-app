@@ -486,7 +486,7 @@ class SshPtySession internal constructor(
                 ptyOutputSeq > launchSeq && _activeAdapter.value.isPromptReady(terminalBuffer.getLines())
             }
             if (!alreadyReady) {
-                val readyDeadline = launchedAt + readinessTimeoutMs.coerceAtLeast(50L)
+                val readyDeadline = System.currentTimeMillis() + readinessTimeoutMs.coerceAtLeast(50L)
                 var becameReady = false
                 while (System.currentTimeMillis() < readyDeadline) {
                     val isReady = synchronized(lock) {
@@ -514,10 +514,7 @@ class SshPtySession internal constructor(
                     }
                 }
                 if (!becameReady) {
-                    synchronized(lock) {
-                        agentLaunchedAtMs = 0L
-                        agentLaunchOutputSeq = 0L
-                    }
+                    // The launch stays pending so a retry cannot type into a startup dialog.
                     _activeAdapter.value.reset()
                     _adapterEvent.value = AdapterPromptReadyTimeout()
                     _agentState.value = AgentState.IDLE

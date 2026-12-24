@@ -5,6 +5,7 @@ import com.termux.agent.application.port.buildWorkspaceLaunchCommand
 import com.termux.agent.domain.model.AdapterEvent
 import com.termux.agent.domain.model.AdapterStateChanged
 import com.termux.agent.domain.model.AdapterTurnCompleted
+import com.termux.agent.domain.model.AgentInstallGuide
 import com.termux.agent.domain.model.AgentState
 import com.termux.agent.domain.model.ChatMessage
 import com.termux.agent.infrastructure.ssh.AgentSessionBrowser
@@ -17,6 +18,12 @@ class ClaudeAdapter(
     override val id: String = "claude"
     override val name: String = "Claude Code"
     override val displayName: String = "Claude"
+    override val installGuide: AgentInstallGuide = AgentInstallGuide(
+        note = "Ejecuta estos comandos en Termux (GitHub o F-Droid). Es un instalador no oficial " +
+            "y actualiza todos los paquetes de Termux. Después del último, completa la " +
+            "configuración inicial de Claude y sal con /exit.",
+        commands = listOf(INSTALL_COMMAND, "claude auth login", "claude")
+    )
     override val listSessionsCommand: String = AgentSessionBrowser.LIST_CLAUDE_SESSIONS_COMMAND
     override val listStateIdsCommand: String = AgentSessionBrowser.LIST_CLAUDE_IDS_COMMAND
     override val readTranscriptCommand: String = ClaudeTranscriptParser.READ_TRANSCRIPT_BY_ID_COMMAND
@@ -166,6 +173,12 @@ class ClaudeAdapter(
     }
 
     private companion object {
+        // Pinned to a reviewed commit of the fork; change the commit and checksum together.
+        const val INSTALL_COMMAND =
+            "curl -fsSL https://raw.githubusercontent.com/cafeteru/claude-code-android/" +
+                "4042d8b6032b93fc25ae0c21da2f1724bf6494a0/install.sh -o install.sh && " +
+                "echo \"e274ba31cea7722f0a23be1c6322cfbba41cb2bce8b00cb98ee76724fbea8a8d  install.sh\"" +
+                " | sha256sum -c && bash install.sh"
         const val COMPLETION_IDLE_MS = 1_500L
         val BROAD_GRANT_REGEX = Regex("""(?i)auto|ask again|always|bypass|all edits|session""")
     }

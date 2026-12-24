@@ -51,13 +51,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.termux.agent.application.port.AgentAdapter
 import com.termux.agent.domain.model.AdapterEvent
 import com.termux.agent.domain.model.AdapterPromptReadyTimeout
+import com.termux.agent.domain.model.AgentInstallGuide
 import com.termux.agent.domain.model.AgentState
 import com.termux.agent.domain.model.ChatMessage
 
@@ -116,9 +119,12 @@ fun ChatScreen(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            if (messages.isEmpty() && !isWorking && agentState != AgentState.WAITING_PERMISSION) {
+            if (messages.isEmpty() && !isWorking && agentState != AgentState.WAITING_PERMISSION &&
+                adapterEvent !is AdapterPromptReadyTimeout
+            ) {
                 EmptyChatPlaceholder(
                     agentName = activeAdapter.name,
+                    installGuide = activeAdapter.installGuide,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(24.dp)
@@ -206,8 +212,10 @@ internal val ChatBubbleIcon: ImageVector by lazy {
 @Composable
 private fun EmptyChatPlaceholder(
     agentName: String,
+    installGuide: AgentInstallGuide?,
     modifier: Modifier = Modifier
 ) {
+    val clipboard = LocalClipboardManager.current
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
@@ -231,6 +239,16 @@ private fun EmptyChatPlaceholder(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
+
+        if (installGuide != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+
+            AgentInstallGuideCard(
+                agentName = agentName,
+                guide = installGuide,
+                onCopy = { clipboard.setText(AnnotatedString(it)) }
+            )
+        }
     }
 }
 
