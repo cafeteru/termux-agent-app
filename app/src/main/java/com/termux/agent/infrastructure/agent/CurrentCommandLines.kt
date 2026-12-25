@@ -1,6 +1,6 @@
 package com.termux.agent.infrastructure.agent
 
-private val AGENT_LAUNCH_REGEX = Regex("""\$\s+(?:cd\s|(?:agy|copilot|claude)\b)""")
+private val AGENT_LAUNCH_REGEX = Regex("""\$\s+(?:cd\s|(?:agy|copilot)\b)""")
 
 // A [y/n] question followed by text on the same line: the echo of its answer.
 private val ANSWERED_QUESTION_REGEX = Regex("""(?i)[\[(]y/n[\])][\s:?]*[^\s:?]""")

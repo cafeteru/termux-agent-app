@@ -7,7 +7,7 @@ Read `AGENTS.md` first. Use the repository's specialized agents for isolated wor
 - `android-ui-ux-specialist` owns visual hierarchy, interaction quality, accessibility, and Compose UI reviews.
 - `android-build-release-specialist` owns Gradle, tests, APK output, Termux-specific builds, and local APK delivery.
 
-Never modify `agy`, `copilot` or `claude` installations. Adapters and integrations remain inside the APK. Never run a merge or remote PR action unless the user explicitly requests it.
+Never modify `agy` or `copilot` installations. Adapters and integrations remain inside the APK. Never run a merge or remote PR action unless the user explicitly requests it.
 
 Presentation structure:
 - `MainActivity` only initializes edge-to-edge and mounts `AppRoot`.

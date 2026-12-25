@@ -6,8 +6,7 @@ object AdapterRegistry {
     private const val DEFAULT_AGENT_ID = "agy"
     private val adapters = linkedMapOf(
         "agy" to { AgyAdapter() },
-        "copilot" to { CopilotAdapter() },
-        "claude" to { ClaudeAdapter() }
+        "copilot" to { CopilotAdapter() }
     )
 
     fun getAdapter(id: String): AgentAdapter {

@@ -32,7 +32,7 @@
 
 ## Architecture Guardrails
 
-1. Treat `agy`, `copilot` and `claude` as external black-box processes. Never patch their binaries, wrap their executables, or inject required configuration, hooks, or plugins into their installations.
+1. Treat `agy` and `copilot` as external black-box processes. Never patch their binaries, wrap their executables, or inject required configuration, hooks, or plugins into their installations.
 2. Keep integration adapters inside the Android APK. Do not install a custom daemon or bridge in Termux.
 3. Use Termux's standard OpenSSH server on `127.0.0.1:8022`.
 4. Keep SSH and PTY lifecycle ownership in the Android `ForegroundService`.
@@ -48,7 +48,7 @@ Keep package dependencies directed inward:
 - `application` owns ports, configuration, and orchestration contracts.
 - `infrastructure` implements ports for agents, SSH, terminal, and Android.
 - `presentation` renders UI and coordinates calls into application/infrastructure facades.
-- Agent-specific `agy`/`copilot`/`claude` branches belong inside concrete infrastructure strategies, not in UI or SSH orchestration.
+- Agent-specific `agy`/`copilot` branches belong inside concrete infrastructure strategies, not in UI or SSH orchestration.
 - Keep presentation responsibilities separated: `MainActivity` initializes the app shell, `ui/navigation/` owns routes, `ui/theme/` owns palettes, and `ui/screens/` owns top-level screens.
 - Reusable Compose components belong in presentation components (`AgentIcons`, `DrawerOptionCard`, `SshConfigScreen`, and related files), not in `MainActivity` or `StatusScreen`.
 
