@@ -18,11 +18,7 @@ class AdapterRegistryTest {
         val copilot = AdapterRegistry.getAdapter("copilot")
         assertEquals("copilot", copilot.id)
 
-        val claude = AdapterRegistry.getAdapter("claude")
-        assertEquals("claude", claude.id)
-        assertTrue(claude.supportsSessions)
-
-        assertEquals(listOf(agy.id, copilot.id, claude.id), AdapterRegistry.availableAdapters().map { it.id })
+        assertEquals(listOf(agy.id, copilot.id), AdapterRegistry.availableAdapters().map { it.id })
         assertTrue(agy.supportsSessions)
         assertTrue(copilot.supportsSessions)
         assertEquals(

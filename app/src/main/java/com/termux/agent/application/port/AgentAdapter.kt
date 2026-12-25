@@ -1,7 +1,6 @@
 package com.termux.agent.application.port
 
 import com.termux.agent.domain.model.AdapterEvent
-import com.termux.agent.domain.model.AgentInstallGuide
 import com.termux.agent.domain.model.AgentState
 import com.termux.agent.domain.model.ChatMessage
 import java.io.OutputStream
@@ -12,8 +11,6 @@ interface AgentAdapter {
     val displayName: String
         get() = name
     val currentState: AgentState
-    val installGuide: AgentInstallGuide?
-        get() = null
     val listSessionsCommand: String?
         get() = null
     val listStateIdsCommand: String?
